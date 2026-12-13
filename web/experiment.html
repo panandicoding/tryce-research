@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>实验室 · Tryce Research</title>
+<link rel="stylesheet" href="/experiment.css"><script defer src="/experiment.js"></script>
+</head>
+<body>
+<header>
+ <div class="row frame">
+  <a class="brand" href="/">
+   <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+    <rect width="36" height="36" rx="11" fill="#086c59"/>
+    <circle cx="18" cy="18" r="11.5" stroke="#b4e6d4" stroke-width="1.3" fill="none"/>
+    <path fill="white" d="M25.5 8.5 20 20l-9.5 7.5L16 16z"/>
+    <path fill="#54c8a1" d="M10.5 27.5 16 16l4 4z"/>
+   </svg>Tryce Research
+  </a>
+  <a class="back" href="/">← 返回工作台</a>
+ </div>
+</header>
+<main class="frame">
+ <div class="row heading">
+  <div>
+   <div class="eyebrow">实验室　/　LOCAL EXPERIMENTS</div>
+   <h1>什么时候值得花钱获取信息？</h1>
+   <p>在合成决策题上优化一个近邻分类器。全程本地计算，不调用大模型。</p>
+  </div>
+  <select id="history" aria-label="查看历史实验"><option value="">新实验</option></select>
+ </div>
+ <div id="message" role="alert" hidden></div>
+ <div class="workspace">
+  <form id="settings" class="card">
+   <h2>实验配置</h2>
+   <fieldset class="mode">
+    <legend class="sr">搜索方式</legend>
+    <label><input id="searchMode" type="radio" name="mode" value="search" checked><span>逐轮搜索</span></label>
+    <label><input id="branchMode" type="radio" name="mode" value="branches"><span>双分支对照</span></label>
+   </fieldset>
+   <div id="searchControls">
+    <label for="budget">候选预算 <output id="count" for="budget">8 轮</output></label>
+    <input type="range" id="budget" min="1" max="12" value="8">
+    <div class="row hint"><span>1 轮</span><span>12 轮</span></div>
+   </div>
+   <div id="branchControls" hidden>
+    <p class="hint">两条分支从同一基线出发，各改一项，用同一组题各评估一次。</p>
+    <div class="proposal">
+     <label for="nameA"><b class="letter">A</b>假设名称</label>
+     <input id="nameA" maxlength="40" required autocomplete="off" value="移除无关票号">
+     <label for="axisA" class="sr">分支 A 的唯一改动</label>
+     <select id="axisA"></select>
+    </div>
+    <div class="proposal">
+     <label for="nameB"><b class="letter b">B</b>假设名称</label>
+     <input id="nameB" maxlength="40" required autocomplete="off" value="统一特征尺度">
+     <label for="axisB" class="sr">分支 B 的唯一改动</label>
+     <select id="axisB"></select>
+    </div>
+    <p id="validation" class="hint" role="alert" hidden></p>
+   </div>
+   <div class="fields">
+    <label>开发集大小<input required type="number" id="size" value="96" min="32" max="256" step="2"></label>
+    <label>随机种子<input required type="number" id="seed" value="42" min="0" max="2147483647"></label>
+   </div>
+   <button class="primary" id="start">启动实验 <span aria-hidden="true">→</span></button>
+   <p class="hint">每次启动都新建记录，不改变已选方案。</p>
+  </form>
+  <section class="card demo" id="example">
+   <div class="row"><h2>先试一道题</h2><span class="tag">示例 · 不计入评估</span></div>
+   <p>可以直接选一条路线，也可以先付费看清 B 的收益，再选路线。</p>
+   <div class="routes">
+    <div><div class="hint">路线 A · 确定收益</div><strong>100</strong></div>
+    <span>或</span>
+    <div><div class="hint">路线 B · 各 50% 概率</div><strong>80 <small>/</small> 140</strong></div>
+   </div>
+   <label for="cost">查看费用 <output id="price" for="cost">6</output></label>
+   <input type="range" id="cost" min="1" max="22" value="6">
+   <div id="answer" aria-live="polite"></div>
+  </section>
+  <section class="card" id="result" aria-labelledby="resultTitle" hidden>
+   <div class="row result-heading"><h2 id="resultTitle" tabindex="-1">开发集表现</h2><a class="back" id="download" download>导出 JSON ↓</a></div>
+   <div id="searchResult">
+    <div class="stats" id="stats"></div>
+    <svg id="chart" viewBox="0 0 600 165" role="img" aria-label="候选准确率和截至该轮最佳准确率"></svg>
+    <div class="legend hint"><span>● 当前最佳</span><span>○ 未采纳</span><span id="kept"></span></div>
+    <p id="summary"></p>
+   </div>
+   <div id="branchResult" hidden>
+    <div class="reference">
+     <div><b>共同基线</b><p class="hint" id="baseConfig"></p></div>
+     <strong id="baseScore"></strong>
+    </div>
+    <div id="branchCards"></div>
+    <div id="paired">
+     <div class="row"><h3>逐题对照</h3><span class="hint" id="diff"></span></div>
+     <svg id="split" viewBox="0 0 600 10" preserveAspectRatio="none" aria-hidden="true"></svg>
+     <div id="breakdown"></div>
+    </div>
+    <div id="decision" role="status"></div>
+    <details class="provenance">
+     <summary>复现信息 <span id="seedInfo"></span></summary>
+     <p class="hint">完整数据指纹随 JSON 导出，可用于核对两次运行是否使用相同的训练集和开发集。</p>
+     <dl id="fingerprints"></dl>
+    </details>
+   </div>
+  </section>
+ </div>
+ <section class="card row" id="gate" hidden>
+  <div><h2>独立留出集</h2><p id="description"></p></div>
+  <button id="reveal" class="secondary">评估已选策略</button>
+ </section>
+ <section class="card" id="ledger" hidden>
+  <div class="row"><h2 id="ledgerTitle">逐轮记录</h2><span class="stamp" id="stamp"></span></div>
+  <p class="hint" id="ledgerNote"></p>
+  <div class="table" tabindex="0" aria-label="实验记录">
+   <table>
+    <thead><tr><th id="stepTitle">轮次</th><th>对照</th><th>改动</th><th>答对</th><th>增减</th><th>误查</th><th>漏查</th><th>决策</th></tr></thead>
+    <tbody id="trials"></tbody>
+   </table>
+  </div>
+ </section>
+ <details class="card">
+  <summary>实验设计与限制</summary>
+  <p><b>评估规则。</b>A 固定为 100，B 的收益等概率为 100 + 差值 ± 波动幅度。先查看再选的期望收益扣除查看费用后，若严格高于直接选较优路线，就应查看；打平则不查。</p>
+  <p><b>候选搜索。</b>128 条训练样本。输入包含差值、波动幅度、费用与随机票号。起点是带票号、未缩放的 1 近邻，使用曼哈顿距离。优先改变一个设置：移除或恢复票号、缩放特征、调整近邻数或切换距离。单项候选耗尽才尝试组合。仅开发集答对数严格增加时更新最佳方案。</p>
+  <p><b>双分支对照。</b>假设名称只作标签，实际改动以所选设置为准。两条分支分别从同一基线出发，不继承彼此的设置。只有答对数超过基线才可入选；两条分支同时超过基线且答对数相同，按票号、缩放、近邻数、距离的固定顺序选择。失败不计作零分，也不进入逐题对照。</p>
+  <p><b>评估边界。</b>三组样本按决策条件分离，每组各有一半题目应当查看。种子固定训练集与开发集；每次运行单独预设留出集种子，确认后才生成留出题目、对比基线和已选方案。不要挑选多次运行中最高的留出分数来报告。</p>
+  <p><b>这是一项流程演示。</b>随机票号是特意加入的干扰项。开发集经过多轮挑选，提升不能直接当作泛化证据；结果不代表人类或语言模型的决策能力。</p>
+ </details>
+</main>
+<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+ <form method="dialog">
+  <h2 id="confirmTitle">确认评估留出集？</h2><p id="confirmText"></p>
+  <p>结果将保存在这次实验中。重复打开只显示原结果，不会继续搜索。</p>
+  <div class="row"><button value="cancel" class="secondary" autofocus>取消</button><button value="yes" class="primary">确认评估</button></div>
+ </form>
+</dialog>
+</body>
+</html>

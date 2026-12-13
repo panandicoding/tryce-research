@@ -1,0 +1,4 @@
+[
+  {"id":"local","name":"Ollama","provider":"ollama","model":"REPLACE_WITH_INSTALLED_TAG"},
+  {"id":"remote","name":"OpenAI 兼容模型","provider":"compatible","base_url":"https://api.example.com/v1","key_env":"COMPATIBLE_API_KEY","model":"REPLACE_WITH_MODEL_ID"}
+]

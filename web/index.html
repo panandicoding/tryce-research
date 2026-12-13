@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Tryce Research · 研究工作台</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8ZM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+  <symbol id="flask" viewBox="0 0 24 24"><path d="M8 3h8m-6 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 4 6 4 2 5v14q5-2 10 1 5-3 10-1V5q-5-1-10 1v14"/></symbol>
+  <symbol id="paper" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5ZM14 3v5h5M9 12h6m-6 4h4"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="compare" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 8v8m12-7v1c0 3-3 3-6 3s-6 0-6 3"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  <symbol id="searchIcon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v7q0 6-8 10-8-4-8-10V5ZM8 12l3 3 5-6"/></symbol>
+</svg>
+<a href="#main" class="skip">跳至工作区</a>
+<div class="shell">
+<aside>
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 36 36" aria-hidden="true">
+      <rect width="36" height="36" rx="11" fill="#086c59"/>
+      <circle cx="18" cy="18" r="11.5" stroke="#b4e6d4" stroke-width="1.3" fill="none"/>
+      <path fill="white" d="M25.5 8.5 20 20l-9.5 7.5L16 16z"/>
+      <path fill="#54c8a1" d="M10.5 27.5 16 16l4 4z"/>
+    </svg>
+    Tryce Research
+    <button id="menuToggle" class="secondary" aria-label="工作区菜单和历史记录" aria-controls="navigation" aria-expanded="false"><svg class="icon"><use href="#menu"/></svg></button>
+  </div>
+  <nav id="navigation" aria-label="研究工作区">
+    <button class="primary" id="new"><svg class="icon"><use href="#plus"/></svg>新建研究</button>
+    <a class="navline" data-live-only hidden href="/lab"><svg class="icon"><use href="#flask"/></svg>实验室</a>
+    <button class="navline" id="models"><svg class="icon"><use href="#layers"/></svg>模型与数据源</button>
+    <div class="side-label">研究记录 <span id="historyCount"></span></div>
+    <div id="history"></div>
+    <div class="local"><svg class="icon"><use href="#shield"/></svg><span id="storage">记录保存在本机</span></div>
+  </nav>
+</aside>
+<main id="main">
+  <header>
+    <div class="crumb"><svg class="icon"><use href="#book"/></svg>文献研究<span>/</span><b id="crumb">新建研究</b></div>
+    <span id="envtag">LOCAL FIRST</span>
+  </header>
+  <div class="wrap">
+    <div id="intro">
+      <div>
+        <div class="eyebrow" id="subtitle">RESEARCH WORKSPACE</div>
+        <h1 id="title" tabindex="-1">新建文献研究</h1>
+        <p id="byline">提出一个可检验的问题，从文献摘要追溯每条结论。</p>
+      </div>
+      <button class="secondary" id="duplicate" hidden><svg class="icon"><use href="#copy"/></svg>沿用问题</button>
+      <svg id="contours" viewBox="0 0 256 96" fill="none" aria-hidden="true">
+        <defs><path id="ridge" d="M2 83Q30 43 66 56T123 39Q143 9 173 20T220 19L252 4"/></defs>
+        <g stroke="currentColor" stroke-width="1.1">
+          <use href="#ridge" y="-20"/><use href="#ridge" y="-14"/><use href="#ridge" y="-8"/><use href="#ridge" y="-2"/><use href="#ridge" y="4"/><use href="#ridge" y="10"/><use href="#ridge" y="16"/><use href="#ridge" y="22"/><use href="#ridge" y="28"/><use href="#ridge" y="34"/><use href="#ridge" y="40"/><use href="#ridge" y="46"/>
+        </g><circle cx="135" cy="27" r="5" fill="#086c59" stroke="#f6f7f4" stroke-width="2"/>
+      </svg>
+    </div>
+    <div class="grid">
+      <section class="panel flow" aria-labelledby="flowTitle">
+        <div class="sectiontop"><h2 id="flowTitle">执行流程</h2><span id="status" class="chip" role="status">待启动</span></div>
+        <ol id="steps"></ol>
+        <div id="ops"></div>
+      </section>
+      <form class="panel" id="composer">
+        <div class="sectiontop"><h2><label for="question">研究问题</label></h2><button type="button" class="text" id="example">填入演示题</button></div>
+        <div class="entry">
+          <textarea id="question" minlength="4" maxlength="600" required placeholder="例如：如何区分语言模型在多步推理中的取数错误与计算错误？"></textarea>
+          <div class="counter"><span id="count">0</span> / 600</div>
+        </div>
+        <div class="formrow">
+          <label>运行方式<select id="mode"><option value="demo">演示 · 不联网</option><option value="live">正式 · 检索真实文献</option></select></label>
+          <label class="check"><input type="checkbox" id="gate" checked>综合前由我确认来源</label>
+        </div>
+        <div id="routes" hidden></div>
+        <p id="privacy">演示使用固定的合成材料，不可引用。</p>
+        <div class="formend"><small id="hint">Ctrl / ⌘ + Enter</small><button id="start" class="primary">启动研究 <svg class="icon"><use href="#arrow"/></svg></button></div>
+      </form>
+      <section class="panel" id="output" hidden aria-label="研究记录">
+        <div class="recordbar">
+          <div id="tabs" role="group" aria-label="研究记录视图">
+            <button data-tab="evidence"><svg class="icon"><use href="#book"/></svg>证据库<span id="sourceCount"></span></button>
+            <button data-tab="report"><svg class="icon"><use href="#paper"/></svg>研究报告</button>
+            <button data-tab="review"><svg class="icon"><use href="#compare"/></svg>评审溯源</button>
+            <button data-tab="audit"><svg class="icon"><use href="#clock"/></svg>运行轨迹</button>
+          </div>
+          <div id="exports"></div>
+        </div>
+        <div id="warnings"></div>
+        <div id="filters">
+          <label class="search"><svg class="icon"><use href="#searchIcon"/></svg><input id="search" type="search" aria-label="搜索标题、作者、摘要和来源" placeholder="搜索标题、作者或摘要"></label>
+          <select id="filter" aria-label="筛选来源">
+            <option value="all">全部来源</option>
+            <option value="selected">已选来源</option>
+            <option value="abstract">含摘要</option>
+            <option value="metadata">仅元数据</option>
+          </select>
+        </div>
+        <div id="selection" hidden>
+          <label class="check"><input type="checkbox" id="selectAll">全选当前结果</label>
+          <span id="total" role="status"></span>
+        </div>
+        <div id="content"></div>
+      </section>
+    </div>
+  </div>
+</main>
+</div>
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <form method="dialog"><button class="close" aria-label="关闭">×</button></form>
+  <div class="eyebrow">MODEL ROUTING</div>
+  <h2 id="settingsTitle">模型与数据源</h2>
+  <p id="settingsNote"></p><div id="modellist"></div>
+  <p>正式模式可分别选择规划、综合、审查模型。密钥由服务器从环境变量读取，配置方法见 README。</p>
+</dialog>
+<dialog id="sourceDetail" aria-labelledby="detailTitle">
+  <form method="dialog"><button class="close" aria-label="关闭">×</button></form>
+  <div id="sourceBody"></div>
+</dialog>
+<div id="toast" role="alert"></div>
+</body>
+</html>
