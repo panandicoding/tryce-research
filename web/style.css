@@ -255,3 +255,41 @@ mark{background:#fae5a7;color:var(--ink)}
   #tabs button{font-size:12px;gap:2px}
   #sourceCount{padding:2px 4px}
 }
+
+/* Keep retrieval membership distinct from quoted evidence and semantic support. */
+#coverage{margin:16px 20px 0;border:1px solid var(--line);border-radius:11px}
+#coverage summary{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;padding:12px 14px;list-style:none}
+#coverage summary::-webkit-details-marker{display:none}
+#coverage summary:before{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+#coverage[open] summary:before{transform:translateY(-2px) rotate(45deg)}
+#coverage summary b{font-size:14px;font-weight:620}
+#coverageCount,.coverage-info,.coverage-refs{font-size:12px;color:var(--muted)}
+#coverageGaps,.coverage-gap{font-size:12px;color:#854b17;background:var(--warm);border-radius:6px;padding:3px 7px}
+#coverageGaps{margin-left:auto}
+#coverageBody{padding:0 14px 8px}
+.coverage-info{line-height:1.65;margin-bottom:9px}
+.coverage-row{border-top:1px solid #e8edea;padding:10px 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,44%);gap:6px 15px;align-items:center}
+.coverage-question,.coverage-refs,.coverage-links{display:flex;gap:6px;align-items:center;min-width:0}
+.coverage-question{align-items:baseline;line-height:1.6;overflow-wrap:anywhere;font-size:13px;font-weight:540}
+.query-id{font:600 12px var(--mono);color:var(--muted);margin-right:3px}
+.coverage-refs,.coverage-links{flex-wrap:wrap;gap:5px}
+.coverage-links{justify-content:flex-end;gap:6px 10px}
+.source-ref{padding:4px 6px;min-width:29px;min-height:25px;background:#edf1ee;color:var(--muted);font:600 12px var(--mono);border-radius:6px}
+.included .source-ref{background:var(--soft);color:var(--green)}
+.metadata .source-ref{background:#eaf0f8;color:#465775}
+.source-ref:hover{text-decoration:underline;text-underline-offset:3px}
+#coverageBody>.unmapped{padding:6px 0}
+@media(max-width:1220px) and (min-width:961px),(max-width:740px){
+  .coverage-row{grid-template-columns:minmax(0,1fr)}
+  .coverage-links{justify-content:flex-start;padding-left:24px}
+}
+@media(max-width:760px){
+  #coverage{margin:14px 14px 0}
+  #coverage summary{padding:12px 11px;gap:6px}
+  #coverageBody{padding-inline:11px}
+  .source-ref{min-width:32px;min-height:32px}
+}
+@media(max-width:399px){
+  #coverageGaps{margin-left:12px}
+  .coverage-links{padding-left:0}
+}

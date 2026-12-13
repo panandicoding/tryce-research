@@ -1,18 +1,44 @@
 # Tryce Research
 
-本地优先的 Auto Research Agent。文献工作台支持多模型规划、检索、来源筛选、综合与评审；[实验室](#实验室启动一次离线搜索)提供独立的合成任务，用逐轮搜索或双分支对照检验改动。两个流程互相独立，不会从论文自动生成或执行实验代码。
+**A local-first research agent for literature search and multi-model review.** Trace quotes back to abstracts, spot gaps in your search, and compare drafts before and after review.
 
-## 三十秒开始（Windows / macOS / Linux）
+**本地优先的多模型研究工作台。** 在写报告前看清哪些检索式还缺摘要，评审后对照初稿与修订稿，点来源编号核对原文。
 
-需要 Python 3.10+，无需安装依赖。解压，在项目目录打开终端：
+[检索覆盖](#v05检索覆盖) · [评审溯源](#v04评审溯源) · [模型配置](#多模型按角色设置不把密钥放进网页) · [离线实验室](#实验室启动一次离线搜索) · [能力边界](#设计与边界) · [更新记录](CHANGELOG.md) · [MIT](LICENSE)
 
-```powershell
-py atlas.py
-```
+## Quick start · 本地启动
 
-macOS / Linux 将 `py` 换成 `python3`。打开 **http://127.0.0.1:8765/**。点击 **填入演示题 → 启动研究 → 确认来源 → 研究报告**。演示模式完全离线，材料是合成的。关闭终端可停止服务；任务保存在本地 `atlas.sqlite3`。可以换端口 `--port 9876` 或数据库 `--db path.sqlite3`。
+Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解压源码，在项目目录运行：
+
+| Windows | macOS / Linux |
+| --- | --- |
+| `py atlas.py` | `python3 atlas.py` |
+
+打开 [http://127.0.0.1:8765/](http://127.0.0.1:8765/)，点击 **填入演示题 → 启动研究**。演示不联网，使用固定合成材料。
+
+### v0.5 · 两个缺口，两种原因
+
+在证据库取消勾选 **S2 和 S4**。第二项曾命中两条来源，但都被你排除了；第三项在本次保留结果中没有匹配。重新勾选 S2，看看哪一行发生变化。
+
+![Tryce Research v0.5 离线演示：Q1 有已选摘要，Q2 的来源均已排除，Q3 在保留结果中无匹配](docs/assets/coverage-v0.5.png)
+
+确认所选来源后，进入 **研究报告 → 评审溯源** 对照两个版本。检索命中不代表相关，逐字引文也不能证明结论成立。
+
+## 使用与配置
+
+关闭终端可停止服务；任务保存在本地 `atlas.sqlite3`。可换端口 `--port 9876` 或数据库 `--db path.sqlite3`。文献工作台和实验室是两个独立流程，不会从论文自动生成或执行实验代码。
 
 正式模式默认检索 Crossref 和 arXiv。有摘要才能产生带证据的主张；只有书目信息的结果仍显示在证据库。可用 `OPENALEX_API_KEY` 加入 OpenAlex。建议在未配置规划模型时用具体的英文检索词。正式模式不配置模型仍可使用：综合退回到已选摘要摘录，明确标注不是模型分析。
+
+## v0.5：检索覆盖
+
+在 **证据库** 或 **研究报告** 中展开 **检索覆盖**，查看每条检索式对应的已选摘要、仅有题录的已选来源，以及排除的来源。修改勾选时可预览变化；确认后服务器保存这次选择，Markdown 和 JSON 反映已保存状态。筛选列表本身不是排除操作。
+
+演示中的四条合成材料对应三条固定子问题，不随输入问题变化。S2 同时属于前两条；只选 S2，两项都有已选摘要。只选 S4，第一项的来源全部排除。第三项“同一任务中人类与模型的错误分布是否相同？”在本次保留结果中无匹配。这是**不同原因造成的缺口**，不表示研究问题已被回答或相关研究不存在。
+
+- **范围**：正式模式按实际检索式分组，不用模型推断主题。一条查询不一定等于一个独立子问题。以最终保留的去重记录为准，不代表检索引擎的全部命中。跨检索式命中的同一条记录可在多行出现，每行只计一次。摘要按合并后的记录判断，可能来自另一个索引。非空摘要不等于可引用片段、相关文献或支持结论的证据。
+- **字段**：单次运行及 JSON 导出的 `coverage.rows` 按检索式顺序列出 `abstract_ids`、`metadata_ids`、`excluded_ids`。行状态依次区分 `available`（有已选摘要）、`metadata_only`（已选仅题录）、`excluded`（全部未选）、`unknown`（归属不明）与 `no_match`（本次保留结果无匹配）。
+- **缺失信息**：顶层 `coverage.status` 的 `available / partial / unavailable` 仅说明检索归属记录是否完整，不是研究证据评级。`unmapped_ids` 单列归属不明的来源。旧记录没有 `coverage` 时不补造映射。若检索服务失败，应另查告警，不能从空结果推断不存在相关研究。
 
 ## v0.4：评审溯源
 
@@ -67,11 +93,10 @@ python build_preview.py preview.html
 node tests/test_preview.cjs preview.html  # 可选
 ```
 
-测试覆盖 Demo 端到端、门槛筛选、报告导出、运行恢复、来源/引用拦截、跨站请求拦截、模型路由、两类模型协议、版本快照、模型失败回退与旧记录兼容。测试以模拟模型响应为主，不代表已用真实 API 密钥验证所有模型。正式文献入口和来源状态可在「模型与数据源」及运行轨迹查看。
+测试覆盖 Demo 端到端、门槛筛选、跨查询去重与检索缺口、报告导出、运行恢复、来源/引用拦截、跨站请求拦截、模型路由、两类模型协议、版本快照、模型失败回退与旧记录兼容。测试以模拟模型响应为主，不代表已用真实 API 密钥验证所有模型。正式文献入口和来源状态可在「模型与数据源」及运行轨迹查看。
 
 接口参考：[Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) · [arXiv](https://info.arxiv.org/help/api/user-manual.html) · [OpenAlex](https://help.openalex.org/api/) · [OpenAI](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) · [Anthropic](https://platform.claude.com/docs/en/api/messages) · [Gemini](https://ai.google.dev/gemini-api/docs/openai) · [Ollama](https://docs.ollama.com/api/openai-compatibility)
 
-拟开源时可保留项目附带的 MIT 许可证，或由发布者更换许可证。这个交付包未发布到公开仓库。
 
 ## 实验室：启动一次离线搜索
 

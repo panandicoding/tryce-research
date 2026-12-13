@@ -30,6 +30,15 @@ function previewExport(s,format){
   const prov=s.provenance;
   const md=['# '+s.question,'','离线演示：合成示例，不可引用。','',
     '## Tryce Research · 评审溯源','固定演示，未调用模型。引文匹配不代表主张得到支持。'];
+  if(s.coverage?.rows?.length){
+    md.push('','## 检索覆盖','仅统计保留结果；检索命中不代表相关或支持结论。');
+    for(const row of s.coverage.rows){
+      md.push('- '+row.id+' '+row.query+' · '+coverageLabels[row.status],
+        '  - 已选摘要：'+(row.abstract_ids.join('、')||'无')+
+        '；已选元数据：'+(row.metadata_ids.join('、')||'无')+
+        '；已排除：'+(row.excluded_ids.join('、')||'无'));
+    }
+  }
   const versions=prov?.versions || (s.report?[{id:'',report:s.report}]:[]);
   for(const v of versions){
     md.push('','## '+v.id.toUpperCase()+' '+(v.kind==='draft'?'初稿':v.kind==='revision'?'修订稿':'报告'));
@@ -61,6 +70,7 @@ async function api(path,d){
     if(x.status!=='paused'||!Array.isArray(d.selected)||!d.selected.length||
         d.selected.some(id=>!x.sources.some(s=>s.id===id)))throw Error('至少选一条有效来源。');
     x.selected=d.selected;x.status='complete';x.stage=6;
+    x.coverage=coverageProjection(x,new Set(x.selected));
     const keep=c=>c.evidence.every(e=>x.selected.includes(e.id));
     x.report.claims=x.report.claims.filter(keep);
     for(const v of x.provenance?.versions||[]) v.report.claims=v.report.claims.filter(keep);

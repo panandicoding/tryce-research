@@ -35,6 +35,31 @@ function dateLabel(value) {
   return t.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 }
 async function api(path,d){const r=await fetch('/api/'+path,d===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json();if(!r.ok)throw Error(j.error||'请求未完成');return j;}
+// Project the saved query memberships onto the current selection. Never infer
+// matches from title/abstract text, or mistake a visible search filter for a gate.
+const coverageLabels = {
+  available:'已选摘要',metadata_only:'仅选元数据',excluded:'全部排除',
+  no_match:'保留结果无匹配',unknown:'归属不明'
+};
+function coverageProjection(record,selected) {
+  const original=record.coverage;
+  if(original?.schema!==1 || original.scope!=='retained_sources' || !Array.isArray(original.rows)) return null;
+  const unmapped=original.unmapped_ids || [];
+  const rows=original.rows.map(row=>{
+    const matches=new Set([...row.abstract_ids,...row.metadata_ids,...row.excluded_ids]);
+    const abstract_ids=[], metadata_ids=[], excluded_ids=[];
+    for(const s of record.sources) {
+      if(!matches.has(s.id)) continue;
+      if(!selected.has(s.id)) excluded_ids.push(s.id);
+      else if(s.abstract?.trim()) abstract_ids.push(s.id);
+      else metadata_ids.push(s.id);
+    }
+    const status=abstract_ids.length?'available':metadata_ids.length?'metadata_only':
+      excluded_ids.length?'excluded':unmapped.length?'unknown':'no_match';
+    return {...row,abstract_ids,metadata_ids,excluded_ids,status};
+  });
+  return {...original,rows};
+}
 function selectionMode() {
   const live = $('#mode').value === 'live';
   $('#routes').hidden = !live;
@@ -126,6 +151,62 @@ function paint() {
   $('#sourceCount').textContent = run.sources.length;
   content();
 }
+// Display coverage within the evidence and report views, not as a fifth tab.
+let coverageView='';
+function coverageRefs(ids,label,kind) {
+  const group=append(el('div','coverage-refs '+kind),el('span','',label));
+  for(const id of ids) {
+    const source=run.sources.find(s=>s.id===id);
+    if(!source) continue;
+    const ref=button(id,()=>showSource(source),'source-ref');
+    ref.setAttribute('aria-label',label+' · '+id+'：'+source.title);
+    ref.title=source.title;
+    group.append(ref);
+  }
+  return group;
+}
+function coveragePanel() {
+  const panel=$('#coverage');
+  const data=coverageProjection(run,choice);
+  const legacy=!run.coverage && run.status==='complete';
+  panel.hidden=!['evidence','report'].includes(tab) || (!data && !legacy && !run.coverage);
+  if(panel.hidden) return;
+  const key=run.id+'/'+tab;
+  if(coverageView!==key) {
+    panel.open=tab==='evidence' && !!data?.rows?.length;
+    coverageView=key;
+  }
+  const body=$('#coverageBody'), count=$('#coverageCount'), gaps=$('#coverageGaps');
+  body.replaceChildren();
+  const rows=data?.rows || [];
+  if(!data || data.status==='unavailable' || !rows.length) {
+    count.textContent=legacy?'旧记录未保存检索映射':'缺少可用映射';
+    gaps.hidden=true;
+    body.append(el('p','coverage-info','无法确定每条检索式对应哪些来源，不将缺失记录当作检索无结果。'));
+    if(data?.unmapped_ids?.length) body.append(coverageRefs(data.unmapped_ids,'归属不明','unmapped'));
+    return;
+  }
+  const withAbstract=rows.filter(row=>row.status==='available').length;
+  const unknown=rows.filter(row=>row.status==='unknown').length;
+  const missing=rows.length-withAbstract-unknown;
+  count.textContent=withAbstract+' / '+rows.length+' 项有已选摘要';
+  gaps.hidden=!missing && !unknown && data.status!=='partial';
+  gaps.textContent=[missing && missing+' 项缺口',unknown?unknown+' 项待核对':data.status==='partial'?'部分来源未归类':''].filter(Boolean).join(' · ');
+  body.append(el('p','coverage-info','缺口指保留结果中没有已选摘要。命中不代表相关或支持结论。点编号查看来源。'));
+  for(const row of rows) {
+    const item=el('div','coverage-row');
+    const heading=append(el('div','coverage-question'),el('span','query-id',row.id),el('span','',row.query));
+    item.append(heading);
+    const links=el('div','coverage-links');
+    if(row.abstract_ids.length) links.append(coverageRefs(row.abstract_ids,'已选摘要','included'));
+    if(row.metadata_ids.length) links.append(coverageRefs(row.metadata_ids,'已选元数据','metadata'));
+    if(row.excluded_ids.length) links.append(coverageRefs(row.excluded_ids,'已排除','excluded'));
+    if(row.status!=='available') links.append(el('span','coverage-gap',coverageLabels[row.status]));
+    item.append(links);
+    body.append(item);
+  }
+  if(data.unmapped_ids?.length) body.append(coverageRefs(data.unmapped_ids,'归属不明','unmapped'));
+}
 function visibleSources() {
   const query = $('#search').value.trim().toLowerCase();
   const filter = $('#filter').value;
@@ -192,7 +273,7 @@ function sourceCard(s) {
     ck.onchange = () => {
       if(ck.checked) choice.add(s.id); else choice.delete(s.id);
       if($('#filter').value === 'selected') content();
-      else updateSelection();
+      else { updateSelection(); coveragePanel(); }
     };
     head.append(ck);
   } else heading.textContent = s.title;
@@ -392,6 +473,7 @@ function content() {
   $('#filters').hidden = tab !== 'evidence' || !run.sources.length;
   $('#selection').hidden = tab !== 'evidence' || run.status !== 'paused';
   updateSelection();
+  coveragePanel();
   if(tab==='report') return report(c);
   if(tab==='review') return reviewPanel(c);
   if(tab==='audit') return audit(c);
