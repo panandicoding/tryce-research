@@ -8,6 +8,18 @@
 <link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
 </head>
 <body>
+<section id="sourceStartup" aria-labelledby="startupTitle">
+  <h1 id="startupTitle">Tryce Research · 启动工作台</h1>
+  <p>直接打开 <code>web/index.html</code> 无法运行工作台。如果页面停在这里，请确认浏览器已启用 JavaScript。</p>
+  <p>已拿到单文件 <code>preview.html</code>？双击它就能看案例。只有源码时，请先解压，在包含 <code>atlas.py</code> 的项目根目录打开终端，用 Python 3.10 或更高版本任选一种方式：</p>
+  <h2>本地工作台</h2>
+  <p>Windows：<code>py atlas.py</code><br>macOS / Linux：<code>python3 atlas.py</code></p>
+  <p>保持终端运行，在浏览器打开 <code>http://127.0.0.1:8765/</code>。</p>
+  <h2>离线预览</h2>
+  <p>Windows：<code>py build_preview.py preview.html</code><br>macOS / Linux：<code>python3 build_preview.py preview.html</code></p>
+  <p>双击生成的 <code>preview.html</code>，选择「打开公开论文案例」。预览不做实时检索，刷新前请先下载报告。</p>
+</section>
+<div id="startupGate" hidden>
 <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8ZM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
@@ -71,9 +83,19 @@
         <div id="ops"></div>
       </section>
       <form class="panel" id="composer">
+        <section class="paper-case" aria-labelledby="caseName">
+          <div>
+            <span class="eyebrow">PAPER CASE　/　TACL 2024</span>
+            <h3 id="caseName">Lost in the Middle</h3>
+            <p>一段真实摘要，两版结论。看“往往”为什么不能写成“一定”。</p>
+            <small>离线回放 · 初稿与评审为预设内容，不调用模型</small>
+          </div>
+          <button type="button" id="openCase" class="secondary">打开公开论文案例 <svg class="icon"><use href="#arrow"/></svg></button>
+        </section>
         <div class="sectiontop"><h2><label for="question">研究问题</label></h2><button type="button" class="text" id="example">填入演示题</button></div>
+        <p id="privacy">演示只展示固定示例，不会回答你输入的问题。合成材料不可引用。</p>
         <div class="entry">
-          <textarea id="question" minlength="4" maxlength="600" required placeholder="例如：如何区分语言模型在多步推理中的取数错误与计算错误？"></textarea>
+          <textarea id="question" aria-describedby="privacy" minlength="4" maxlength="600" required placeholder="例如：如何区分语言模型在多步推理中的取数错误与计算错误？"></textarea>
           <div class="counter"><span id="count">0</span> / 600</div>
         </div>
         <div class="formrow">
@@ -81,10 +103,10 @@
           <label class="check"><input type="checkbox" id="gate" checked>综合前由我确认来源</label>
         </div>
         <div id="routes" hidden></div>
-        <p id="privacy">演示使用固定的合成材料，不可引用。</p>
         <div class="formend"><small id="hint">Ctrl / ⌘ + Enter</small><button id="start" class="primary">启动研究 <svg class="icon"><use href="#arrow"/></svg></button></div>
       </form>
       <section class="panel" id="output" hidden aria-label="研究记录">
+        <section id="recovery" aria-labelledby="recoveryTitle" hidden></section>
         <div class="recordbar">
           <div id="tabs" role="group" aria-label="研究记录视图">
             <button data-tab="evidence"><svg class="icon"><use href="#book"/></svg>证据库<span id="sourceCount"></span></button>
@@ -118,6 +140,17 @@
   </div>
 </main>
 </div>
+<dialog id="retryDialog" aria-labelledby="retryTitle" aria-describedby="retryRisk retryScope">
+  <div class="eyebrow">REVIEW CHECKPOINT</div>
+  <h2 id="retryTitle">重新发送初稿评审请求？</h2>
+  <p id="retryModel"></p>
+  <p id="retryRisk" class="note warn"></p>
+  <p id="retryScope">将把研究问题和已保存的初稿发给评审模型。若需要修订，综合模型还可能收到初稿、意见和所选摘要。不会重新规划、检索或撰写初稿。</p>
+  <div class="retry-actions">
+    <button type="button" id="retryCancel" class="secondary" autofocus>暂不重试</button>
+    <button type="button" id="retrySend" class="primary">确认重试评审</button>
+  </div>
+</dialog>
 <dialog id="settings" aria-labelledby="settingsTitle">
   <form method="dialog"><button class="close" aria-label="关闭">×</button></form>
   <div class="eyebrow">MODEL ROUTING</div>
@@ -130,5 +163,6 @@
   <div id="sourceBody"></div>
 </dialog>
 <div id="toast" role="alert"></div>
+</div>
 </body>
 </html>

@@ -3,6 +3,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timezone
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from html import unescape
 import argparse, json, os, re, sqlite3, threading, urllib.request, urllib.error, urllib.parse, uuid, time
@@ -31,7 +32,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*a,**k):return None
 def request(url,body=None,headers=None,xml=False,timeout=22):
     req=urllib.request.Request(url,data=None if body is None else json.dumps(body).encode(),
-        headers={'User-Agent':'TryceResearch/0.5 (literature research client)','Accept':'application/atom+xml' if xml else 'application/json',**(headers or {}),
+        headers={'User-Agent':'TryceResearch/0.6 (literature research client)','Accept':'application/atom+xml' if xml else 'application/json',**(headers or {}),
                  **({'Content-Type':'application/json'} if body is not None else {})})
     with urllib.request.build_opener(NoRedirect()).open(req,timeout=timeout) as r:
         data=r.read(2500001)
@@ -141,6 +142,44 @@ DEMO_QUERIES = ("如何区分取数错误与计算错误？", "如何控制顺�
                 "同一任务中人类与模型的错误分布是否相同？")
 
 
+# One pinned teaching case; no live search, inferred source membership or generated review.
+CASE_ID = "lost-in-the-middle-v1"
+CASE_QUESTION = "长上下文中，关键信息放在开头或结尾就一定更好吗？"
+CASE_QUERIES = ("论文如何描述关键信息位置与模型表现的关系？",
+                "中文临床问答任务也会出现相同的位置效应吗？")
+CASE_QUOTE = ("performance is often highest when relevant information occurs at the "
+              "beginning or end of the input context")
+CASE_REVIEW = "S1 用的是 often（往往），不是 always（总是）。删去“所有模型”和“一定”，限定到原研究的观察范围；Q2 仍缺证据。"
+# Reading aid, not an observation or a new field in historical case records.
+CASE_GAP_CHECK = ("建议对照（尚未执行）：在同一中文临床问答数据集上，固定题目、模型、证据文本和上下文长度，"
+                  "仅将同一段证据分别放在开头、中间和结尾。逐题配对，报告各位置之间的准确率差及其置信区间。")
+CASE_NOTICE = "公开论文案例 · 摘要节选 · 初稿、评审与修订为预设示例，未调用模型、未实时检索或复现实验。"
+
+
+def case_sources():
+    return [dict(id="S1", title="Lost in the Middle: How Language Models Use Long Contexts",
+                 authors="Nelson F. Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua, Fabio Petroni, Percy Liang",
+                 year=2024, venue="TACL 12:157–173", url="https://aclanthology.org/2024.tacl-1.9/",
+                 doi="10.1162/tacl_a_00638", origin="ACL Anthology · 摘要节选", kind="case",
+                 locator="Abstract · 第 4 句（节选）", license="https://creativecommons.org/licenses/by/4.0/",
+                 abstract=CASE_QUOTE, queries=[CASE_QUERIES[0]])]
+
+
+def case_report(papers, *, revised=False):
+    claim = ("Liu 等人在所研究的情境中观察到：关键信息位于输入开头或结尾时，模型表现往往最好。"
+             if revised else "所有模型只要把关键信息放在开头或结尾，表现就一定最好。")
+    caveat = ("仅概括 S1 的摘要节选，不保证每个模型或任务都如此。" if revised else
+              "供复查的初稿，故意扩大结论范围；不是论文原意。")
+    packet = dict(claims=[dict(statement=claim, caveat=caveat,
+                               evidence=[dict(id="S1", quote=CASE_QUOTE)])],
+                  limitations=["Q2 在本案例中没有对应证据，不能推断中文临床问答的表现，也不表示没有相关研究。"],
+                  next_steps=["另查中文临床问答研究，比较任务、模型与位置条件。"])
+    result = checked_report(packet, papers)
+    if result is None:
+        raise ValueError("固定案例缺少已确认的原文片段。")
+    return result
+
+
 def demo_sources():
     data=[
       ('分步算术轨迹：小规模诊断','示例材料描述了按步骤读取中间值并计算终答的实验。','仅作界面演示；没有真实论文或实测结论。'),
@@ -199,11 +238,24 @@ def query_coverage(queries, papers, selected):
 
 def coverage_markdown(st):
     block = ["", "## 检索覆盖"]
+    # sources() deduplicates across queries; retries may retain warnings. Never infer
+    # which row failed, count attempts from warnings, or export raw messages.
+    warnings = st.get("warnings")
+    if st.get("mode") == "live" and isinstance(warnings, list) and any(
+            isinstance(w, str) and re.fullmatch(
+                r"(?:Crossref|arXiv|OpenAlex): (?:HTTP [345][0-9]{2}|TimeoutError|URLError|"
+                r"OSError|gaierror|herror|RemoteDisconnected|ConnectionError|ConnectionResetError|ConnectionRefusedError|"
+                r"ConnectionAbortedError|BrokenPipeError|SSLError|SSLCertVerificationError|"
+                r"ValueError|JSONDecodeError|UnicodeDecodeError|KeyError|IndexError|TypeError)", w)
+            for w in warnings):
+        block.append("本次运行曾有检索请求失败。告警未标明对应的检索式，不能据此认定检索已完整执行。")
     coverage = st.get("coverage")
     if coverage is None:
         return block + ["尚无可用的检索归属记录，不能据此判断是否缺少摘要。"]
     if st.get("mode") == "demo":
         block.append("固定合成示例，不是针对输入问题执行的真实检索。")
+    elif st.get("mode") == "case":
+        block.append("子问题与来源对应关系为预设；Q2 的缺口只针对本案例，不是实时检索结果。")
     if st.get("gate") and st.get("stage") == 2 and st.get("status") in ("paused","stopped","interrupted"):
         block.append("来源选择尚待确认；下表反映服务器当前保存的选择。")
     block.append("只统计本次保留的去重记录与摘要有无。检索命中不代表相关或支持结论；同一来源可归入多条检索式。")
@@ -301,7 +353,7 @@ def demo_revision(draft, papers):
 
 CALL_LABELS = {"not_called":"未调用模型", "attempted":"已尝试，结果未确认", "failed":"调用失败",
                "incompatible":"返回不兼容或未通过证据检查", "ok":"调用成功"}
-ORIGIN_LABELS = {"demo":"离线合成演示", "model":"模型输出", "extractive":"内置摘录",
+ORIGIN_LABELS = {"editorial":"公开论文案例 · 预设示例", "demo":"离线合成演示", "model":"模型输出", "extractive":"内置摘录",
                  "checklist":"内置核对提示"}
 REVISION_LABELS = {"applied":"已更新为 v2", "unchanged":"内容未变，保留 v1",
                    "failed":"调用失败，保留 v1", "incompatible":"未接受修订，保留 v1",
@@ -319,7 +371,29 @@ def actor_label(a):
     return label
 
 
-def provenance_markdown(st):
+def linked_live_revision(st):
+    """Label the handoff only when the printed text matches its saved v1 → R1 → v2 chain."""
+    trace = st.get("provenance") or {}
+    versions = trace.get("versions") or []
+    review = trace.get("review") or {}
+    revision = trace.get("revision") or {}
+    if not (st.get("mode") == "live" and st.get("status") == "complete"
+            and st.get("revised") and trace.get("schema") == 1
+            and trace.get("current") == "v2" and revision.get("status") == "applied"
+            and len(versions) == 2 and review.get("issues")):
+        return False
+    old, new = versions
+    return (old.get("id") == review.get("version") == "v1" and old.get("kind") == "draft"
+            and new.get("id") == "v2" and new.get("kind") == "revision"
+            and new.get("review_id") == review.get("id") == "R1"
+            and all(item.get("origin") == "model" and item["actor"].get("status") == "ok"
+                    and item["actor"].get("call_id") for item in (old, review, new))
+            and new.get("actor") == revision.get("actor")
+            and new.get("report") == st.get("report") != old.get("report")
+            and [issue.get("text") for issue in review["issues"]] == st.get("review"))
+
+
+def provenance_markdown(st, *, linked=False):
     out = ["", "## Tryce Research · 评审溯源"]
     trace = st.get("provenance")
     if trace is None:
@@ -328,6 +402,8 @@ def provenance_markdown(st):
         return out + ["尚未生成报告版本。"]
     for version in trace["versions"]:
         title = "初稿" if version["kind"] == "draft" else "修订稿 · 依据 R1"
+        if linked and version["id"] == "v1":
+            title += "（非当前版本）"
         report = version["report"]
         out += ["", f'### {version["id"]} · {title}',
                 "- 生成方式：" + ORIGIN_LABELS[version["origin"]] + " · " + actor_label(version["actor"])]
@@ -354,19 +430,119 @@ def provenance_markdown(st):
     return out + ["- 当前报告：" + trace["current"]]
 
 
+def case_markdown(st):
+    """A handoff for the pinned editorial example, not a transcript of every stage.
+
+    Only publish a complete, internally consistent replay. In particular, never
+    turn the deliberately overbroad draft into the headline after interruption.
+    """
+    if st.get("case_id") != CASE_ID:
+        return "# 公开论文案例\n\n无法识别案例版本，请核对 JSON 记录。\n"
+    lines = ["# " + CASE_QUESTION, "", CASE_NOTICE + " · " + CASE_ID, ""]
+    if st.get("status") != "complete":
+        reason = "来源选择尚待确认。" if st.get("stage") == 2 else "案例尚未完成。"
+        return "\n".join(lines + [reason + "暂无可交付的修订结论。", ""])
+
+    # This is a versioned, single-source fixture. Check saved text and links
+    # against that edition before including them in a sharable document.
+    sources = case_sources()
+    source = sources[0]
+    draft = case_report(sources)
+    final = case_report(sources, revised=True)
+    trace = st.get("provenance") or {}
+    versions = trace.get("versions") or []
+    review = trace.get("review") or {}
+    if not (st.get("question") == CASE_QUESTION and st.get("sources") == sources
+            and st.get("selected") == ["S1"] and st.get("report") == final
+            and st.get("coverage") == query_coverage(CASE_QUERIES, sources, ["S1"])
+            and trace.get("current") == "v2" and len(versions) == 2
+            and versions[0].get("id") == "v1" and versions[0].get("report") == draft
+            and versions[1].get("id") == "v2" and versions[1].get("report") == final
+            and versions[1].get("review_id") == review.get("id") == "R1"
+            and review.get("version") == "v1"
+            and review.get("issues") == [{"id": "I1", "text": CASE_REVIEW}]
+            and all(entry.get("origin") == "editorial" for entry in [*versions, review])
+            and (trace.get("revision") or {}).get("status") == "applied"):
+        return "\n".join(lines + ["案例证据或修订记录不完整或与固定版本不符，请核对 JSON 记录。", ""])
+
+    current, previous = final["claims"][0], draft["claims"][0]
+    lines += [
+        "## 当前结论 · v2.1", "", current["statement"], "", current["caveat"], "",
+        "## Q1 · S1 摘要原文", "", CASE_QUERIES[0], "",
+        "> " + current["evidence"][0]["quote"], "",
+        f"[{source['title']}]({source['url']}) · {source['locator']}", "",
+        f"{source['authors']} ({source['year']}). {source['venue']} · [DOI {source['doi']}](https://doi.org/{source['doi']}) · [CC BY 4.0]({source['license']})", "",
+        "## Q2 · 尚未回答", "", CASE_QUERIES[1], "",
+        final["limitations"][0], "", "**下一步**：" + final["next_steps"][0], "",
+        "### 什么证据能回答 Q2？", "", CASE_GAP_CHECK, "",
+        "## 为什么修订 · R1", "",
+        "R1 评审的是初稿 v1，不是修订稿 v2。v1.1 和 v2.1 分别指两版的第 1 条主张。", "",
+        CASE_REVIEW, "",
+        "---", "", "## 已撤回的初稿 · v1.1（非当前结论）", "",
+        previous["caveat"], "", "> **已撤回**：“" + previous["statement"] + "”", "",
+    ]
+    return "\n".join(lines)
+
+
+def source_page(st, evidence):
+    """A saved source page, not a deep link to the quoted passage or a new lookup."""
+    sid, quote = evidence['id'], evidence['quote']
+    if not (st.get('mode') == 'live' and st.get('status') == 'complete'
+            and re.fullmatch(r'S[1-9][0-9]*', sid) and sid in st.get('selected', []) and quote):
+        return ''
+    found = [p for p in st.get('sources', []) if p.get('id') == sid]
+    if len(found) != 1 or not has_abstract(found[0]) or quote not in found[0]['abstract']:
+        return ''
+    url = found[0].get('url')
+    # CommonMark's angle destination allows parentheses in DOIs, but not
+    # control characters, angle delimiters or backslash escapes. Never repair a URL.
+    if not isinstance(url, str) or not re.fullmatch(r"https://[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]+", url):
+        return ''
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if (not parts.hostname or '@' in parts.netloc or parts.netloc.endswith(':')
+                or not re.search(r'\.[a-z][a-z0-9-]+$', parts.hostname)
+                or parts.port == 0 or re.search(r'%(?![0-9a-fA-F]{2})', url)
+                or not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                           for label in parts.hostname.split('.'))):
+            return ''
+    except ValueError:
+        return ''
+    return f" · [来源页 {sid}](<{url.replace('&', '&amp;')}>)"
+
+
 def markdown(st):
-    label='**演示：以下材料为合成，不可引用。**' if st['mode']=='demo' else '**证据范围：文献元数据与摘要，不是全文或实验复现。**'
-    out=['# '+st['question'],'',label,'','## 结论与证据']
+    if st["mode"] == "case":
+        return case_markdown(st)
+    linked = linked_live_revision(st)
+    if st['mode']=='demo':
+        label='**演示：以下材料为合成，不可引用。**'
+        heading='## 结论与证据'
+    else:
+        label=('**证据范围：文献元数据与摘要，不是全文或实验复现。**\n\n'
+               '**引文核查仅确认所选摘要中有这段文字，不判断摘要是否支持主张。**')
+        heading='## 研究主张与引文'
+        if linked:
+            heading += ' · 当前修订稿 v2'
+    out=['# '+st['question'],'',label,'',heading]
     for c in st.get('report',{}).get('claims',[]):
         out+=['','- '+c['statement']+' '+', '.join('['+v['id']+']' for v in c['evidence'])]
-        for e in c['evidence']:out+=['  - ['+e['id']+'] 摘要片段：'+e['quote']]
+        linked_sources = set()
+        for e in c['evidence']:
+            page = '' if e['id'] in linked_sources else source_page(st, e)
+            if page:
+                linked_sources.add(e['id'])
+            out.append('  - ['+e['id']+'] 摘要片段：'+e['quote']+page)
         if c['caveat']:out+=['  - 局限：'+c['caveat']]
     if not st.get('report',{}).get('claims'):out+=['','暂无通过证据检查的主张。']
     for k,t in [('limitations','局限'),('next_steps','下一步')]:
         out+=['','## '+t]+['- '+v for v in st.get('report',{}).get(k,[])]
-    out+=['','## 反方审查']+['- '+v for v in st.get('review',[])]
+    review_heading = '## 反方审查'
+    if linked:
+        review_heading += ' · R1 针对初稿 v1，不是对修订稿 v2 的评审'
+    out+=['',review_heading]+['- '+v for v in st.get('review',[])]
     out+=coverage_markdown(st)
-    out+=provenance_markdown(st)
+    out+=provenance_markdown(st, linked=linked)
     out+=['','## 文献']
     for p in st.get('sources',[]):
         if p['id'] in st.get('selected',[]):out+=['- ['+p['id']+'] '+p['title']+(' · '+p['url'] if p['url'] else '')]
@@ -376,8 +552,18 @@ def markdown(st):
     for call in st.get('usage',[]):
         if call.get('purpose') in purposes and 'id' in call:
             out.append('- '+purposes[call['purpose']]+'：'+actor_label(actor(call)))
+    if st.get('review_retry'):
+        item=st['review_retry']
+        out.append('- 待决定是否重试评审：'+item['call_id']+' · '+('结果未确认，可能重复计费' if item['reason']=='unknown' else CALL_LABELS[item['reason']]))
     out+=['- '+a['time']+' · '+a['message'] for a in st.get('events',[])]
     return '\n'.join(out)+'\n'
+
+def review_retry(call):
+    """Expose a retry handle, never the request, endpoint or credentials."""
+    return dict(call_id=call["id"], profile=call["profile"],
+                model=call.get("requested_model",call["model"]),
+                reason="unknown" if call["status"]=="attempted" else call["status"])
+
 
 class Atlas:
     def __init__(self,path,providers=None):
@@ -387,8 +573,20 @@ class Atlas:
         self.db.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, updated TEXT, data TEXT)')
         self.lab=Lab(self.db,self.lock)
         for st in self.list():
-            if st['status']=='running':
-                st['status']='interrupted';self.event(st,'服务已重启；可从上一个检查点继续。')
+            was_running = st['status']=='running'
+            if was_running:
+                st['status']='interrupted'
+            # A request was durably logged before dispatch. Its remote outcome
+            # cannot be inferred after a crash, even if the service did process it.
+            last=(st.get('usage') or [{}])[-1]
+            if (st['status'] in ('interrupted','failed','stopped') and st['stage']==4
+                    and last.get('purpose')=='review' and last.get('status')=='attempted'
+                    and not (st.get('provenance') or {}).get('review')
+                    and not st.get('review_retry') and all(k in last for k in ('id','profile','model'))):
+                st['review_retry']=review_retry(last)
+                self.event(st,'评审请求结果未确认；未自动重发。重试可能重复计费。')
+            elif was_running:
+                self.event(st,'服务已重启；可从上一个检查点继续。')
         self.db.commit()
     def save(self,s):
         s['updated']=utc()
@@ -403,10 +601,11 @@ class Atlas:
     def event(self,s,msg):
         s.setdefault('events',[]).append({'time':utc(),'message':msg});self.save(s)
     def create(self,d):
-        question=clean(d.get('question'),600)
-        if len(question)<4:raise ValueError('请输入至少四个字符的研究问题。')
         mode=d.get('mode','demo')
-        if mode not in ('demo','live'):raise ValueError('无效模式')
+        if mode not in ('demo','live','case'):raise ValueError('无效模式')
+        if mode=='case' and d.get('case_id',CASE_ID)!=CASE_ID:raise ValueError('未知的公开案例。')
+        question=CASE_QUESTION if mode=='case' else clean(d.get('question'),600)
+        if len(question)<4:raise ValueError('请输入至少四个字符的研究问题。')
         models=d.get('models',{})
         if not isinstance(models,dict):raise ValueError('模型配置无效')
         models={k:models.get(k,'') for k in ROLES} if mode=='live' else {k:'' for k in ROLES}
@@ -415,7 +614,11 @@ class Atlas:
         s=dict(id=uuid.uuid4().hex,question=question,mode=mode,status='queued',stage=0,created=utc(),
             models=models,model_labels={k:self.providers.get(v,{}).get('model','内置') for k,v in models.items()},
             gate=bool(d.get('gate',True)),events=[],sources=[],selected=[],usage=[],warnings=[],review=[],stopped=False,provenance=empty_trace())
-        self.event(s,'任务已建立 · '+('演示不联网' if mode=='demo' else '文献检索与所选模型可能对外发送问题'))
+        if mode=='case':
+            s.update(case_id=CASE_ID,case_notice=CASE_NOTICE,gate=True)
+            self.event(s,CASE_NOTICE)
+        else:
+            self.event(s,'任务已建立 · '+('演示不联网' if mode=='demo' else '文献检索与所选模型可能对外发送问题'))
         return self.start(s)
     def start(self,s):
         with self.lock:
@@ -439,6 +642,32 @@ class Atlas:
                 if 'coverage' in s:
                     s['coverage']=query_coverage(s['plan']['queries'],s['sources'],s['selected'])
                 self.event(s,f'人工确认 {len(s["selected"])} 条来源。')
+                return self.start(s)
+            if action=='resume' and ('retry_review' in d or s.get('review_retry')):
+                pending=s.get('review_retry')
+                if (not pending or d.get('retry_review')!=pending['call_id']
+                        or s['status'] not in ('complete','interrupted','failed','stopped')
+                        or i in self.active):
+                    raise ValueError('请刷新任务并明确确认当前评审请求；不会自动重发。')
+                profile=self.providers.get(pending['profile'])
+                last=s['usage'][-1]
+                if (not profile or not profile.get('ready') or profile['model']!=pending['model']
+                        or profile['provider']!=last['provider'] or s['models']['review']!=pending['profile']):
+                    raise ValueError('原评审模型配置不可用或已变更，请恢复配置或新建任务。')
+                if len(s['usage'])>=12:
+                    raise ValueError('模型调用次数达到上限，未重试。')
+                trace=s.get('provenance')
+                if (last.get('purpose')!='review' or last['id']!=pending['call_id']
+                        or last['status'] not in ('attempted','failed','incompatible')
+                        or (trace and (trace['current']!='v1' or
+                            (trace['review'] and trace['review']['origin']!='checklist')))):
+                    raise ValueError('评审检查点不匹配，未重试。')
+                if trace and trace['review']:
+                    s.setdefault('review_history',[]).append(dict(review=trace['review'],revision=trace['revision']))
+                    trace['review']=trace['revision']=None
+                s.update(stage=4,review=[],revised=False)
+                del s['review_retry']
+                s['events'].append({'time':utc(),'message':f'已确认重试评审 {last["id"]}，沿用已保存的初稿和证据。'})
                 return self.start(s)
             if action=='resume' and s['status'] in ('failed','stopped','interrupted'):
                 # A stopped evidence gate needs an explicit source selection again.
@@ -482,7 +711,10 @@ class Atlas:
             rec["status"]="ok"
             return res
         except Exception as e:
-            rec["status"]="incompatible" if isinstance(e,(ValueError,TypeError,KeyError,IndexError,AttributeError)) else "failed"
+            uncertain=(purpose=="review" and not isinstance(e,urllib.error.HTTPError)
+                       and isinstance(e,(TimeoutError,ConnectionError,HTTPException,urllib.error.URLError)))
+            if not uncertain:
+                rec["status"]="incompatible" if isinstance(e,(ValueError,TypeError,KeyError,IndexError,AttributeError)) else "failed"
             s["warnings"].append(f"{role} · HTTP {e.code}" if isinstance(e,urllib.error.HTTPError)
                                  else f"{role} · {type(e).__name__}")
             return None
@@ -502,6 +734,11 @@ class Atlas:
         if s.get("provenance",{}).get("versions"):
             return
         demo=s["mode"]=="demo"
+        if s["mode"]=="case":
+            s["synthesis"]="editorial"
+            snapshot(s,case_report(ps),"editorial",actor())
+            self.event(s,"已保存预设初稿；引文逐字匹配不代表结论成立。")
+            return
         call=report=None
         if not demo and any(has_abstract(a) for a in ps):
             payload={"question":s["question"],"sources":[{k:a[k] for k in ("id","title","abstract","kind","year")} for a in ps]}
@@ -522,12 +759,20 @@ class Atlas:
         demo=s["mode"]=="demo"
         if not trace or trace["review"] is None:
             call=None
-            if demo:
+            if s["mode"]=="case":
+                issues=[CASE_REVIEW]
+                origin="editorial"
+            elif demo:
                 issues=["演示评审：摘录不足以排除取数错误，请删去唯一归因，保留材料能直接支持的描述。"]
                 origin="demo"
             else:
                 spec="Return issues (up to 5 short strings). Critique claim/quote mismatch, evidence scope, confounds and missing counterevidence. Do not add factual claims."
                 data,call=self.invoke(s,"review","review",spec,{"question":s["question"],"report":s["report"]})
+                if call and call["status"]=="attempted":
+                    s["review_retry"]=review_retry(call)
+                    s["status"]="interrupted"
+                    self.event(s,"评审请求结果未确认；未自动重发。重试可能重复计费。")
+                    return
                 raw=data.get("issues") if data is not None else None
                 if isinstance(raw,list) and all(isinstance(x,str) and clean(x,500) for x in raw):
                     issues=[clean(x,500) for x in raw[:5]]
@@ -537,6 +782,8 @@ class Atlas:
                         self.incompatible(s,call)
                     issues=["结构化检查：引用必须来自已选摘要；仍需人工核对语义、证据强弱与全文。"]
                     origin="checklist"
+                    if call:
+                        s["review_retry"]=review_retry(call)
             s["review"]=issues.copy()
             if trace:
                 trace["review"]=dict(id="R1", version="v1", origin=origin, actor=actor(call),
@@ -548,8 +795,12 @@ class Atlas:
 
         call=candidate=None
         status="skipped"
-        if demo:
+        if s["mode"]=="case":
+            candidate=case_report(ps,revised=True)
+        elif demo:
             candidate=demo_revision(s["report"],ps)
+        elif origin=="model" and issues and s.get("synthesis")=="model" and len(s["usage"])>=12:
+            s["warnings"].append("已保存评审；模型调用次数达到上限，未请求修订，保留初稿。")
         elif origin=="model" and issues and s.get("synthesis")=="model":
             spec="Revise once based on issues; remove weak claims. Strict JSON keys claims (statement, caveat, evidence [{id,quote}]), limitations, next_steps. Use verbatim substrings only."
             data,call=self.invoke(s,"write","revision",spec,{"question":s["question"],
@@ -564,7 +815,7 @@ class Atlas:
             if all(s["report"][k]==candidate[k] for k in ("claims","limitations","next_steps")):
                 status="unchanged"
             else:
-                snapshot(s,candidate,"demo" if demo else "model",actor(call),revision=True)
+                snapshot(s,candidate,"editorial" if s["mode"]=="case" else "demo" if demo else "model",actor(call),revision=True)
                 status="applied"
         if trace:
             trace["revision"]=dict(status=status,actor=actor(call))
@@ -582,31 +833,37 @@ class Atlas:
             while s['stage']<6:
                 if not sync():return
                 k=s['stage'];q=s['question']; ps=[a for a in s['sources'] if a['id'] in s['selected']]
-                if k==0:
+                if k==0 and s['mode']=='case':
+                    s['plan']={'queries':list(CASE_QUERIES),'focus':'核对摘要中的范围词，区分原文观察和跨任务推断。'}
+                    self.event(s,'已载入两个预设子问题。')
+                elif k==0:
                     p=self.model(s,'plan','Keys: queries (1-3 concise English scholarly search queries), focus (string).',{'question':q})
                     query=([v for x in p.get('queries',[])[:3] if (v:=clean(x,160))] if p and isinstance(p.get('queries'),list) else [])
                     if s['mode']=='demo':query=list(DEMO_QUERIES)
                     s['plan']={'queries':list(dict.fromkeys(query or [q])), 'focus':clean((p or {}).get('focus'),500) or '优先找原始论文，区分证据、反例与缺口。'}
                     self.event(s,'规划完成 · '+str(len(s['plan']['queries']))+' 条检索式')
                 elif k==1:
-                    if s['mode']=='demo':result,warning,calls=demo_sources(),[],0
+                    if s['mode']=='case':result,warning,calls=case_sources(),[],0
+                    elif s['mode']=='demo':result,warning,calls=demo_sources(),[],0
                     else:result,warning,calls=sources(s['plan']['queries'])
                     s.update(sources=result,selected=[a['id'] for a in result],search_calls=calls)
                     s['coverage']=query_coverage(s['plan']['queries'],result,s['selected'])
                     s['warnings']+=warning
                     if not result:
                         s['status']='failed';self.event(s,'没有取回文献。请检查网络或改用更具体的检索词；没有生成结论。');return
-                    self.event(s,f'检索完成 · {len(result)} 条去重记录')
+                    self.event(s,'已载入公开论文摘要节选，未发起检索。' if s['mode']=='case' else f'检索完成 · {len(result)} 条去重记录')
                 elif k==2:
                     self.event(s,f'证据已选定 · {len(ps)} 条')
                 elif k==3:self.draft(s,ps)
-                elif k==4:self.review(s,ps)
+                elif k==4:
+                    self.review(s,ps)
+                    if s['status']=='interrupted':return
                 elif k==5:self.event(s,'已生成可导出的报告和证据轨迹。')
                 s['stage']+=1
                 with self.lock:
                     if not sync():return
                     if s['stage']==2 and s['gate']:
-                        s['status']='paused'; self.event(s,'等待确认文献；确认后才发送摘要给所选模型。');return
+                        s['status']='paused'; self.event(s,'等待确认案例来源，确认后查看预设评审。' if s['mode']=='case' else '等待确认文献；确认后才发送摘要给所选模型。');return
             with self.lock:
                 if sync():s['status']='complete';self.save(s)
         except Exception as e:
@@ -648,7 +905,7 @@ def serve(atlas,port):
                         return self.send(200,atlas.lab.get(i),extra={'Content-Disposition':f'attachment; filename="experiment-{i[:8]}.json"'})
                     if not post and not a:return self.send(200,atlas.lab.get(i))
                 if path=='/api/runs':return self.send(201,atlas.create(d)) if post else self.send(200,[{k:s[k] for k in ('id','question','status','mode','updated')} for s in atlas.list()])
-                if path=='/api/config' and not post:return self.send(200,{'models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION})
+                if path=='/api/config' and not post:return self.send(200,{'models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
                 m=re.fullmatch(r'/api/runs/([0-9a-f]{32})(?:/(continue|resume|stop|md|json))?',path)
                 if m:
                     i,a=m.groups()

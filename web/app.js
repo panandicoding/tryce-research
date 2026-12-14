@@ -7,6 +7,11 @@ const stages = [
   ['证据筛选','核对来源与摘要'],['证据综合','逐字匹配引文与摘要'],
   ['反方审查','检查反例与适用范围'],['报告归档','保留报告与运行轨迹']
 ];
+const caseStages = [
+  ['案例问题','核对结论的适用范围'],['论文节选','读取已保存的公开摘要'],
+  ['证据筛选','核对来源与缺口'],['初稿回放','检查预设主张和原文'],
+  ['审查回放','对照评语与修订稿'],['报告归档','导出可复查记录']
+];
 const roles = {plan:'规划模型',write:'综合模型',review:'审查模型'};
 let config = {models:[],demo_question:'模型的推理错误，究竟是取错数，还是算错数？'};
 let run = null, choice = new Set(), tab = 'evidence', timer, epoch = 0, toastTimer, mutation = false;
@@ -64,7 +69,7 @@ function selectionMode() {
   const live = $('#mode').value === 'live';
   $('#routes').hidden = !live;
   if(!live) {
-    $('#privacy').textContent = '演示使用固定的合成材料，与输入问题无关，不能用于引用。';
+    $('#privacy').textContent = '演示只展示固定示例，不会回答你输入的问题。合成材料不可引用。';
   } else {
     const gate = $('#gate').checked;
     $('#privacy').textContent = '问题或检索式将发送至学术索引。所选模型可能接收问题和摘要。' +
@@ -95,23 +100,89 @@ function configUI() {
     ...config.models.map(x=>row(x.name,x.provider+' · '+x.model,x.ready?'可用':'未配置',x.ready)));
   selectionMode();
 }
+// Only the server's saved reviewer checkpoint can authorize a scoped retry.
+// A historical warning or an attempted call alone doesn't imply eligibility.
+function reviewRecovery(record) {
+  const r=record?.review_retry;
+  if(!r || record.mode!=='live' ||
+      !['complete','interrupted','failed','stopped'].includes(record.status)) return null;
+  const unknown=r.reason==='unknown';
+  const title=unknown?'上次评审结果未知':r.reason==='incompatible'?'评审结果格式不符':'上次评审调用失败';
+  const risk=unknown?'无法确认服务端是否已处理上次请求。重试可能重复计费。':
+    '重试将发起新的模型调用，评审与后续修订可能产生费用。';
+  const valid=['unknown','incompatible','failed'].includes(r.reason) &&
+    typeof r.call_id==='string' && /^C[1-9]\d*$/.test(r.call_id);
+  const blocked=!valid?'缺少有效的评审检查点，不能重试。':
+    record.usage?.length>=12?'已达到本次研究的模型调用上限，不能重试。':'';
+  return {id:record.id,call:r.call_id,title:valid?title:'评审检查点不完整',risk,blocked,
+    route:[r.call_id,r.profile,r.model].filter(Boolean).join(' · ')};
+}
+function showRecovery(retry) {
+  const panel=$('#recovery');
+  panel.hidden=!retry;
+  panel.replaceChildren();
+  if(!retry) return;
+  const title=el('h3','',retry.title);
+  title.id='recoveryTitle';
+  const detail=append(el('div','retry-detail'),title,el('p','retry-model',retry.route));
+  detail.append(el('p','',run.provenance?.review?.origin==='checklist'
+    ? '初稿已保留。当前意见来自内置清单，不是模型评审。'
+    : '初稿已保留。不会自动重发评审请求。'));
+  detail.append(el('p','retry-risk',retry.blocked || retry.risk));
+  panel.append(detail);
+  if(retry.blocked) return;
+  const open=button('重试评审…',()=>{
+    if(mutation) return;
+    const dialog=$('#retryDialog');
+    $('#retryModel').textContent='上次调用：'+retry.route;
+    $('#retryRisk').textContent=retry.risk;
+    $('#retryCancel').onclick=()=>dialog.close();
+    $('#retrySend').onclick=async()=>{
+      dialog.close();
+      const current=reviewRecovery(run);
+      if(mutation || !current || current.blocked || current.id!==retry.id || current.call!==retry.call) {
+        error(Error('研究记录已更新，请重新核对评审状态。'));
+        return;
+      }
+      open.disabled=true;
+      open.textContent='正在提交…';
+      await change('resume',{retry_review:retry.call});
+      if(open.isConnected) { open.disabled=false; open.textContent='重试评审…'; }
+    };
+    dialog.showModal();
+  },'secondary');
+  open.setAttribute('aria-haspopup','dialog');
+  panel.append(open);
+}
+function exportInfo(mode,state) {
+  const complete=state==='complete';
+  if(!complete && (mode==='case' || !['failed','stopped','interrupted'].includes(state))) return null;
+  if(mode==='live') return {
+    md:complete?'阅读报告 · Markdown':'未完成报告 · Markdown',
+    json:'完整记录 · JSON',
+    note:'转发前请检查：两种文件都可能包含检索式、旧稿、评审意见和模型调用记录。JSON 还可能包含未选来源的摘要。'
+  };
+  return mode==='case'?{md:'给同事读 · Markdown',json:'完整记录 · JSON'}:{md:'MD',json:'JSON'};
+}
 function paint() {
   const state = run?.status || 'idle';
   const demo = run?.mode === 'demo';
+  const paperCase = run?.mode === 'case';
   $('#composer').hidden = !!run;
   $('#output').hidden = !run;
-  $('#duplicate').hidden = !run;
+  $('#duplicate').hidden = !run || paperCase;
   $('#contours').toggleAttribute('hidden',!!run);
-  $('#status').textContent = statuses[state] || '待启动';
+  const retry=offline?null:reviewRecovery(run);
+  $('#status').textContent = retry && state==='complete'?'已归档 · 内置核对':statuses[state] || '待启动';
   $('#status').dataset.state = state;
-  $('#crumb').textContent = run ? (demo?'演示记录':'正式记录') : '新建研究';
-  $('#subtitle').textContent = run ? (demo?'DEMO / 合成示例':'LITERATURE REVIEW') : 'RESEARCH WORKSPACE';
+  $('#crumb').textContent = run ? (paperCase?'公开论文案例':demo?'演示记录':'正式记录') : '新建研究';
+  $('#subtitle').textContent = run ? (paperCase?'PAPER CASE / 公开论文案例':demo?'DEMO / 合成示例':'LITERATURE REVIEW') : 'RESEARCH WORKSPACE';
   $('#title').textContent = run?.question || '新建文献研究';
   $('#byline').textContent = !run ? '提出一个可检验的问题，从文献摘要追溯每条结论。' : [
     offline ? '预览记录' : dateLabel(run.created), run.gate?'人工筛选':'自动纳入',
     run.sources.length+' 条来源', (run.report?.claims?.length ?? 0)+' 条主张'
   ].join('　·　');
-  $('#steps').replaceChildren(...stages.map(([title,detail],i) => {
+  $('#steps').replaceChildren(...(paperCase?caseStages:stages).map(([title,detail],i) => {
     const done = run && i < run.stage;
     const current = run && i === run.stage;
     const li = append(el('li',done?'done':current?'current':''),
@@ -122,30 +193,54 @@ function paint() {
   renderHistory();
   const ops = $('#ops');
   ops.replaceChildren();
+  $('#exports').replaceChildren();
+  $('#warnings').replaceChildren();
+  showRecovery(retry);
   if(!run) return;
   if(state === 'paused') {
     const confirm = button('',()=>change('continue',{selected:[...choice]}),'primary');
     confirm.id = 'confirm';
-    ops.append(el('p','',demo?'勾选要纳入报告的示例，然后继续。':'请核对文献。仅所选来源会进入综合环节。'),confirm);
+    ops.append(el('p','',paperCase?'核对 S1，确认后对照初稿与修订稿。':demo?'勾选要纳入报告的示例，然后继续。':'请核对文献。仅所选来源会进入综合环节。'));
+    if(paperCase && run.case_id==='lost-in-the-middle-v1') {
+      const source=run.sources.find(s=>s.id==='S1' && s.abstract);
+      if(source) {
+        const preview=button('查看 S1 摘要节选',()=>showSource(source),'secondary');
+        preview.setAttribute('aria-haspopup','dialog');
+        preview.setAttribute('aria-controls','sourceDetail');
+        ops.append(preview);
+      }
+    }
+    const draftNote = el('p','','选择尚未确认，仅暂存于当前标签页。刷新或停止任务会丢失更改。');
+    draftNote.id = 'selectionDraft';
+    draftNote.setAttribute('role','status');
+    ops.append(draftNote,confirm);
   }
   if(['paused','running'].includes(state)) {
     const stop = button(run.stopped?'正在停止…':'停止任务',()=>change('stop'));
     stop.disabled = run.stopped;
     ops.append(stop);
   }
-  if(['failed','stopped','interrupted'].includes(state)) {
+  if(!retry && ['failed','stopped','interrupted'].includes(state)) {
     ops.append(button('从检查点恢复',()=>change('resume'),'secondary'));
   }
-  $('#exports').replaceChildren();
-  if(['complete','failed','stopped','interrupted'].includes(state)) {
+  const files=exportInfo(run.mode,state);
+  if(files) {
     for(const format of ['md','json']) {
-      const a = el('a','secondary',format.toUpperCase()+' ↓');
+      const label=files[format];
+      const primary=format==='md' && (paperCase || (run.mode==='live' && state==='complete'));
+      const a = el('a',primary?'primary':'secondary',label+' ↓');
+      if(files.note) a.setAttribute('aria-describedby','exportScope');
       a.href='/api/runs/'+run.id+'/'+format;
-      a.setAttribute('aria-label','下载 '+format.toUpperCase()+' 文件');
+      a.setAttribute('aria-label','下载 '+label+' 文件');
       $('#exports').append(a);
     }
   }
-  $('#warnings').replaceChildren();
+  if(files?.note) {
+    const note=el('p','note',files.note);
+    note.id='exportScope';
+    $('#warnings').append(note);
+  }
+  if(paperCase) $('#warnings').append(el('p','note','公开论文摘要节选 · 初稿、评审与修订为预设回放。未实时检索、调用模型或复现实验。'));
   if(demo) $('#warnings').append(el('p','note warn','演示材料为合成示例，不是真实论文或实验结果，不可引用。'));
   for(const w of new Set(run.warnings || [])) $('#warnings').append(el('p','note warn',w));
   $('#sourceCount').textContent = run.sources.length;
@@ -153,6 +248,15 @@ function paint() {
 }
 // Display coverage within the evidence and report views, not as a fifth tab.
 let coverageView='';
+let lastCaseCoverage=null;
+// A proposed contrast, never a search hit. Late config must not rebuild
+// the panel and remove focus from a source link the reader is using.
+function fillCaseGap() {
+  const note=$('#coverageBody .case-gap-check');
+  if(!note || typeof config.case_gap_check!=='string' || !config.case_gap_check.trim()) return;
+  note.replaceChildren(el('strong','','什么证据能回答 Q2？'),el('span','',config.case_gap_check));
+  note.hidden=false;
+}
 function coverageRefs(ids,label,kind) {
   const group=append(el('div','coverage-refs '+kind),el('span','',label));
   for(const id of ids) {
@@ -173,9 +277,11 @@ function coveragePanel() {
   if(panel.hidden) return;
   const key=run.id+'/'+tab;
   if(coverageView!==key) {
-    panel.open=tab==='evidence' && !!data?.rows?.length;
+    panel.open=lastCaseCoverage?.key===key ? lastCaseCoverage.open :
+      (tab==='evidence' || run.mode==='case') && !!data?.rows?.length;
     coverageView=key;
   }
+  $('#coverage summary b').textContent=run.mode==='case'?'案例覆盖':'检索覆盖';
   const body=$('#coverageBody'), count=$('#coverageCount'), gaps=$('#coverageGaps');
   body.replaceChildren();
   const rows=data?.rows || [];
@@ -192,7 +298,7 @@ function coveragePanel() {
   count.textContent=withAbstract+' / '+rows.length+' 项有已选摘要';
   gaps.hidden=!missing && !unknown && data.status!=='partial';
   gaps.textContent=[missing && missing+' 项缺口',unknown?unknown+' 项待核对':data.status==='partial'?'部分来源未归类':''].filter(Boolean).join(' · ');
-  body.append(el('p','coverage-info','缺口指保留结果中没有已选摘要。命中不代表相关或支持结论。点编号查看来源。'));
+  body.append(el('p','coverage-info',run.mode==='case'?'只核对本案例收录的节选。缺口不代表没有相关研究。点 S1 看原文。':'缺口指保留结果中没有已选摘要。命中不代表相关或支持结论。点编号查看来源。'));
   for(const row of rows) {
     const item=el('div','coverage-row');
     const heading=append(el('div','coverage-question'),el('span','query-id',row.id),el('span','',row.query));
@@ -201,10 +307,17 @@ function coveragePanel() {
     if(row.abstract_ids.length) links.append(coverageRefs(row.abstract_ids,'已选摘要','included'));
     if(row.metadata_ids.length) links.append(coverageRefs(row.metadata_ids,'已选元数据','metadata'));
     if(row.excluded_ids.length) links.append(coverageRefs(row.excluded_ids,'已排除','excluded'));
-    if(row.status!=='available') links.append(el('span','coverage-gap',coverageLabels[row.status]));
+    if(row.status!=='available') links.append(el('span','coverage-gap',run.mode==='case' && row.status==='no_match'?'本案例未覆盖':coverageLabels[row.status]));
     item.append(links);
+    if(run.mode==='case' && run.case_id==='lost-in-the-middle-v1' &&
+       row.id==='Q2' && row.status==='no_match') {
+      const note=el('p','case-gap-check');
+      note.hidden=true;
+      item.append(note);
+    }
     body.append(item);
   }
+  fillCaseGap();
   if(data.unmapped_ids?.length) body.append(coverageRefs(data.unmapped_ids,'归属不明','unmapped'));
 }
 function visibleSources() {
@@ -217,6 +330,25 @@ function visibleSources() {
     return [s.id,s.title,s.authors,s.abstract,s.doi,s.origin,s.year,s.venue].join(' ').toLowerCase().includes(query);
   });
 }
+// Tab-local only. A reused source ID must not carry an old choice into a
+// different result set; events also distinguish same-second stop/resume.
+const selectionDrafts = new Map();
+function selectionSnapshot(record) {
+  return JSON.stringify([record.updated,record.events,record.sources,record.selected]);
+}
+function rememberSelection(record,ids) {
+  if(record.status!=='paused' || (record.selected.length===ids.size && record.selected.every(id=>ids.has(id)))) {
+    selectionDrafts.delete(record.id);
+    return;
+  }
+  selectionDrafts.set(record.id,{snapshot:selectionSnapshot(record),ids:[...ids]});
+}
+function selectionFor(record) {
+  const draft=selectionDrafts.get(record.id);
+  if(draft && record.status==='paused' && draft.snapshot===selectionSnapshot(record)) return new Set(draft.ids);
+  selectionDrafts.delete(record.id);
+  return new Set(record.selected);
+}
 function updateSelection() {
   if(run.status !== 'paused') return;
   const shown = visibleSources();
@@ -228,6 +360,7 @@ function updateSelection() {
   $('#total').textContent = '已选 '+choice.size+' / '+run.sources.length+' 条';
   $('#confirm').textContent = '确认 '+choice.size+' 条并继续';
   $('#confirm').disabled = !choice.size;
+  $('#selectionDraft').hidden = !selectionDrafts.has(run.id);
 }
 function original(s) {
   if(!/^https?:\/\//i.test(s.url || '')) return null;
@@ -238,25 +371,47 @@ function original(s) {
   return a;
 }
 function metadata(s) { return [s.authors,s.venue,s.year,s.doi].filter(Boolean).join(' · '); }
-function showSource(s,quote='') {
+function showSource(s,quote='',claim=null) {
   const body = $('#sourceBody');
   const title = el('h2','',s.title);
   title.id = 'detailTitle';
   body.replaceChildren(el('div','eyebrow',s.id+' / '+s.origin),title,el('div','meta',metadata(s)));
+  if(run.mode === 'case') {
+    const license=el('a','text','CC BY 4.0 ↗');
+    license.href='https://creativecommons.org/licenses/by/4.0/';
+    license.target='_blank';license.rel='noopener noreferrer';
+    body.append(append(el('p','note',(s.locator || '摘要节选')+' · 非全文　'),license));
+  }
   if(run.mode === 'demo') body.append(el('p','note warn','合成示例，不可引用。'));
-  const abstract = el('p');
+  if(claim) {
+    const heading=append(el('div','citation-heading'),el('strong','','待核对的主张'),
+      el('span','citation-status',claim.status));
+    body.append(append(el('section','citation-context'),heading,
+      el('div','citation-statement',claim.statement),
+      el('div','citation-note','逐字匹配不代表主张已被验证。')));
+  }
+  const abstract = el('p',claim?'citation-abstract':'');
   const value = s.abstract || '';
   const index = quote ? value.indexOf(quote) : -1;
   if(index >= 0) {
     abstract.append(value.slice(0,index),el('mark','',quote),value.slice(index+quote.length));
   } else abstract.textContent = value || '索引未提供摘要。仅凭元数据，不能核实内容。';
   body.append(abstract);
-  if(s.queries?.length) body.append(el('p','meta','检索式：'+s.queries.join('；')));
+  if(s.queries?.length) body.append(el('p','meta',(run.mode==='case'?'案例问题：':'检索式：')+s.queries.join('；')));
   const link = original(s);
   if(link) body.append(link);
   $('#sourceDetail').showModal();
   $('#sourceDetail').scrollTop = 0;
-  abstract.querySelector('mark')?.scrollIntoView({block:'nearest'});
+  // Keep the claim in view even when the match is at the end of a long abstract.
+  const mark=abstract.querySelector('mark');
+  if(claim && abstract.scrollHeight>abstract.clientHeight) {
+    abstract.tabIndex=0;
+    abstract.setAttribute('aria-label','摘要，可滚动查看上下文');
+    if(mark) abstract.scrollTop=mark.getBoundingClientRect().top-abstract.getBoundingClientRect().top-12;
+  }
+  if(mark && (!claim || mark.getBoundingClientRect().height<abstract.clientHeight)) {
+    mark.scrollIntoView({block:'nearest'});
+  }
 }
 function sourceCard(s) {
   const editable = run.status === 'paused';
@@ -272,8 +427,18 @@ function sourceCard(s) {
     heading.append(label);
     ck.onchange = () => {
       if(ck.checked) choice.add(s.id); else choice.delete(s.id);
-      if($('#filter').value === 'selected') content();
-      else { updateSelection(); coveragePanel(); }
+      rememberSelection(run,choice);
+      if($('#filter').value === 'selected') {
+        // Removing a selected-only row destroys its checkbox. Keep the same
+        // visible position, or move back one if this was the last row.
+        const boxes = () => $('#content').querySelectorAll('.source input[type=checkbox]');
+        const index = document.activeElement === ck ? [...boxes()].indexOf(ck) : -1;
+        content();
+        if(index >= 0) {
+          const remaining = boxes();
+          (remaining[index] || remaining[index-1] || $('#filter')).focus();
+        }
+      } else { updateSelection(); coveragePanel(); }
     };
     head.append(ck);
   } else heading.textContent = s.title;
@@ -281,7 +446,7 @@ function sourceCard(s) {
   const card = append(el('article','card source'),head);
   if(metadata(s) && run.mode !== 'demo') card.append(el('div','meta',metadata(s)));
   if(s.abstract) card.append(el('p','excerpt',s.abstract));
-  const flags = [s.origin,s.kind !== 'demo' && s.kind,s.abstract?'含摘要':'仅元数据'].filter(Boolean);
+  const flags = run.mode==='case'?[s.origin]:[s.origin,s.kind!=='demo' && s.kind,s.abstract?'含摘要':'仅元数据'].filter(Boolean);
   const tags = append(el('div','tags'),...flags.map(v=>el('span','tag',v)));
   if(!editable && run.stage>=3 && choice.has(s.id)) tags.append(el('span','chip','已纳入'));
   const actions = append(el('div','actions'),button(s.abstract?'查看摘要':'查看详情',()=>showSource(s)));
@@ -308,26 +473,29 @@ function actorLabel(actor) {
 }
 function reviewLabel(review) {
   if(!review) return '尚无评审记录';
+  if(review.origin==='editorial') return '预设审查意见 · 未调用模型';
   if(review.origin==='demo') return '固定演示 · 未调用模型';
   if(review.origin==='checklist') return '内置核对清单';
   return review.origin==='model' ? '模型评审' : '未记录评审来源';
 }
-function citation(e,context='') {
+function citation(e,context,claim) {
   const source = run.sources.find(item=>item.id===e.id);
-  const ref = source ? button('['+e.id+']',()=>showSource(source,e.quote)) : el('span','',e.id+' ');
+  const ref = source ? button('['+e.id+']',()=>showSource(source,e.quote,claim)) : el('span','',e.id+' ');
   if(source) {
     ref.setAttribute('aria-label',context+'核对 '+e.id+' 引文');
     ref.title = source.title;
   }
   return append(el('blockquote'),ref,e.quote);
 }
-function claimView(claim,context) {
+function claimView(claim,context,status) {
+  const referring={statement:claim.statement,status};
   const card = append(el('article','card'),el('h3','',claim.statement));
-  for(const e of claim.evidence || []) card.append(citation(e,context));
+  for(const e of claim.evidence || []) card.append(citation(e,context,referring));
   if(claim.caveat) card.append(el('p','',claim.caveat));
   return card;
 }
 function reviewStatus(prov) {
+  if(run.review_retry?.reason==='unknown') return '上次评审结果未知';
   const status = prov.revision?.status;
   return revisionStates[status] || (prov.review?'尚无修订结果':'等待评审');
 }
@@ -337,7 +505,7 @@ function traceSummary(c) {
     if(run.status==='complete') c.append(el('p','note','旧记录无版本溯源，无法还原各版主张或确认评审意见来源。'));
     return;
   }
-  const b=button('查看评审与版本 →',()=>{
+  const b=button(run.mode==='case'?'为什么修订？ →':'查看评审与版本 →',()=>{
     const target=$('[data-tab=review]');
     target.click();
     target.focus();
@@ -349,16 +517,17 @@ function snapshot(version,active) {
   const panel=el('section','snapshot'+(active?' published':''));
   const tag=version.id.toUpperCase();
   const label=version.kind==='draft'?'初稿':'修订稿';
+  const status=[label,version.id,active?'当前版本':'非当前版本'].join(' · ');
   const head=append(el('div','snapshot-head'),el('h3','',tag+'　'+label));
   if(active) head.append(el('span','chip','当前版本'));
-  const source = version.origin==='demo'?'固定演示 · 未调用模型':
+  const source = version.origin==='editorial'?'预设案例文本 · 未调用模型':version.origin==='demo'?'固定演示 · 未调用模型':
     version.origin==='extractive'?'摘要摘录 · 非模型综合':actorLabel(version.actor);
   panel.append(head,el('p','snapshot-source',source));
   const report=version.report;
   const claims=report.claims || [];
   const claimBox=el('div','snapshot-claims');
   if(!claims.length) claimBox.append(el('p','meta','本版没有通过引文检查的主张。'));
-  else if(claims.length===1) claimBox.append(claimView(claims[0],label+' · '));
+  else if(claims.length===1) claimBox.append(claimView(claims[0],label+' · ',status));
   else {
     const picker=el('select','claim-picker');
     picker.setAttribute('aria-label',label+'：选择要查看的主张');
@@ -372,7 +541,7 @@ function snapshot(version,active) {
       const selected=picker.value;
       claimBox.replaceChildren();
       for(const [i,item] of claims.entries()) {
-        if(selected==='all'||Number(selected)===i) claimBox.append(claimView(item,label+' · 主张 '+(i+1)+' · '));
+        if(selected==='all'||Number(selected)===i) claimBox.append(claimView(item,label+' · 主张 '+(i+1)+' · ',status));
       }
     };
     picker.onchange=refresh;
@@ -408,7 +577,7 @@ function reviewPanel(c) {
     el('span','chip',reviewStatus(prov))));
   const who=el('p','reviewer');
   who.append(el('b','',reviewLabel(review)));
-  if(review && review.origin!=='demo') who.append('　'+actorLabel(review.actor));
+  if(review && !['editorial','demo'].includes(review.origin)) who.append('　'+actorLabel(review.actor));
   top.append(who);
   if(review?.origin==='checklist' && review.actor?.status!=='not_called') {
     top.append(el('p','meta','模型调用未提供可用意见，以下为内置核对项。'));
@@ -420,10 +589,19 @@ function reviewPanel(c) {
   if(revision?.actor && revision.actor.status!=='not_called' && revision.status!=='applied') {
     top.append(el('p','meta','修订调用：'+actorLabel(revision.actor)));
   }
+  if(run.review_history?.length) {
+    const prior=append(el('details','snapshot-note'),
+      el('summary','','重试前的内置核对记录（'+run.review_history.length+'）'));
+    for(const entry of run.review_history) {
+      prior.append(el('p','reviewer',actorLabel(entry.review?.actor)));
+      for(const item of entry.review?.issues || []) prior.append(el('p','issue',item.text));
+    }
+    top.append(prior);
+  }
   c.append(top);
   const multiple=versions.length>1;
   c.append(el('h3','snapshot-title',multiple?'版本对照':'已保存的版本'));
-  if(multiple) c.append(el('p','snapshot-help','分别浏览各版主张。编号只表示版内顺序，不代表两版主张或评审意见一一对应。'));
+  if(multiple && run.mode!=='case') c.append(el('p','snapshot-help','分别浏览各版主张。编号只表示版内顺序，不代表两版主张或评审意见一一对应。'));
   c.append(el('p','snapshot-help','点来源编号查看摘要原文。引文逐字匹配不代表内容支持主张。'));
   const grid=el('div','snapshots'+(multiple?'':' single'));
   for(const v of versions) grid.append(snapshot(v,v.id===prov.current));
@@ -439,13 +617,17 @@ function report(c) {
     (run.report.dropped_claims?' 未通过引文检查的主张：'+run.report.dropped_claims+'。':'')));
   traceSummary(c);
   if(!run.report.claims.length) c.append(el('p','empty','没有可核查的主张。'));
-  for(const claim of run.report.claims) c.append(claimView(claim,''));
+  const status=['当前报告',run.provenance?.current].filter(Boolean).join(' · ');
+  for(const claim of run.report.claims) c.append(claimView(claim,'',status));
+  // Keep the one interactive coverage panel in reading and keyboard order.
+  if(run.mode==='case' && run.case_id==='lost-in-the-middle-v1' &&
+     run.status==='complete' && run.report.claims.length) c.append($('#coverage'));
   for(const [label,items] of [['局限',run.report.limitations],['下一步',run.report.next_steps],['反方审查',run.review]]) {
     if(items?.length) c.append(append(el('div','card'),el('h3','',label),append(el('ul'),...items.map(v=>el('li','',v)))));
   }
 }
 function audit(c) {
-  if(run.plan) c.append(append(el('div','card'),el('h3','','检索计划'),el('p','',run.plan.focus),
+  if(run.plan) c.append(append(el('div','card'),el('h3','',run.mode==='case'?'案例问题':'检索计划'),el('p','',run.plan.focus),
     append(el('ul'),...run.plan.queries.map(q=>el('li','',q)))));
   const modelCard = append(el('div','card'),el('h3','','模型调用'));
   if(!run.usage.length) modelCard.append(el('p','','无模型调用。'));
@@ -469,6 +651,12 @@ function content() {
     b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
   });
   const c = $('#content');
+  // Restore the same <details> before clearing a report or changing views.
+  const coverage=$('#coverage');
+  if(coverage.parentElement===c) {
+    lastCaseCoverage={key:coverageView,open:coverage.open};
+    $('#filters').before(coverage);
+  }
   c.replaceChildren();
   $('#filters').hidden = tab !== 'evidence' || !run.sources.length;
   $('#selection').hidden = tab !== 'evidence' || run.status !== 'paused';
@@ -488,7 +676,7 @@ function renderHistory() {
     b.title = x.question;
     if(x.id===run?.id) b.setAttribute('aria-current','page');
     return append(b,el('b','',x.question),el('small','',[
-      x.mode==='demo'?'演示':'正式',statuses[x.status],!offline && dateLabel(x.updated)
+      x.mode==='case'?'公开论文案例':x.mode==='demo'?'演示':'正式',statuses[x.status],!offline && dateLabel(x.updated)
     ].filter(Boolean).join(' · ')));
   }));
   if(!records.length) $('#history').append(el('p','','启动研究后，可在这里继续任务或查看报告。'));
@@ -498,6 +686,9 @@ async function refreshHistory() {
   const data = await api('runs');
   if(version!==historyVersion) return;
   records = data;
+  for(const item of records) {
+    if(item.status!=='paused') selectionDrafts.delete(item.id);
+  }
   renderHistory();
 }
 function closeNav() {
@@ -511,9 +702,10 @@ async function load(id,go=false) {
     const next = await api('runs/'+id);
     if(seq!==epoch) return;
     const different = run?.id !== id;
+    choice = selectionFor(next);
     if(different || run?.status!==next.status) {
-      choice = new Set(next.selected);
-      if(next.status==='complete') tab='report';
+      if(reviewRecovery(next)) tab='review';
+      else if(next.status==='complete') tab='report';
       else if(next.status==='paused' || go) tab='evidence';
     }
     if(different) { $('#search').value=''; $('#filter').value='all'; }
@@ -530,9 +722,15 @@ async function change(action,d={}) {
   const id = run.id, seq = epoch;
   try {
     await api('runs/'+id+'/'+action,d);
+    selectionDrafts.delete(id);
     if(seq===epoch) await load(id,true);
     else await refreshHistory();
-  } catch(e) { error(e); }
+  } catch(e) {
+    // A failed response is never a reason to POST twice. Re-read the saved
+    // state in case a concurrent tab or an interrupted response advanced it.
+    if(d.retry_review && seq===epoch) await load(id);
+    error(e);
+  }
   finally { mutation=false; }
 }
 function updateCount() { $('#count').textContent = $('#question').value.length; }
@@ -580,29 +778,42 @@ $('#tabs').onclick = e => {
 };
 $('#search').oninput = $('#filter').onchange = content;
 $('#selectAll').onchange = e => {
+  const focused = document.activeElement === e.target;
   for(const s of visibleSources()) {
     if(e.target.checked) choice.add(s.id); else choice.delete(s.id);
   }
+  rememberSelection(run,choice);
   content();
+  if(focused && e.target.disabled) $('#filter').focus();
 };
-$('#composer').onsubmit = async e => {
-  e.preventDefault();
+async function createRun(payload) {
   if(mutation) return;
   mutation = true;
-  $('#start').disabled = true;
+  $('#openCase').disabled = $('#start').disabled = true;
   const seq = ++epoch;
   try {
-    const models = {};
-    for(const k of Object.keys(roles)) models[k] = $('#model-'+k).value;
-    const x = await api('runs',{question:$('#question').value,mode:$('#mode').value,gate:$('#gate').checked,models});
+    const x = await api('runs',payload);
     if(seq===epoch) await load(x.id,true);
     else await refreshHistory();
   } catch(err) { error(err); }
-  finally { mutation=false; $('#start').disabled=false; }
+  finally { mutation=false; $('#openCase').disabled=$('#start').disabled=false; }
+}
+$('#openCase').onclick = () => createRun({mode:'case',gate:true});
+$('#composer').onsubmit = e => {
+  e.preventDefault();
+  const models = {};
+  for(const k of Object.keys(roles)) models[k] = $('#model-'+k).value;
+  return createRun({question:$('#question').value,mode:$('#mode').value,gate:$('#gate').checked,models});
 };
 if(offline) $('#storage').textContent = '仅保留至页面关闭或刷新';
 else document.querySelectorAll('[data-live-only]').forEach(x=>x.hidden=false);
 paint();
 configUI();
-api('config').then(x=>{config=x;configUI();}).catch(error);
+api('config').then(x=>{config=x;configUI();fillCaseGap();}).catch(error);
 refreshHistory().catch(error);
+// Keep controls inert and out of view until the workbench has initialized.
+const startupGate = $('#startupGate');
+if (startupGate) {
+  startupGate.replaceWith(...startupGate.childNodes);
+  $('#sourceStartup').remove();
+}
