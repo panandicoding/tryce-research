@@ -144,10 +144,18 @@ function showRecovery(retry) {
         error(Error('研究记录已更新，请重新核对评审状态。'));
         return;
       }
+      const seq=epoch, restore=document.activeElement===open;
       open.disabled=true;
       open.textContent='正在提交…';
       await change('resume',{retry_review:retry.call});
       if(open.isConnected) { open.disabled=false; open.textContent='重试评审…'; }
+      // A rejected retry refreshes the checkpoint, replacing the disabled trigger.
+      // Restore only the same action, never override navigation or a new focus.
+      const saved=reviewRecovery(run);
+      if(restore && seq===epoch && document.activeElement===document.body &&
+         saved && !saved.blocked && saved.id===retry.id && saved.call===retry.call) {
+        $('#recovery button')?.focus();
+      }
     };
     dialog.showModal();
   },'secondary');
@@ -247,8 +255,9 @@ function paint() {
   content();
 }
 // Display coverage within the evidence and report views, not as a fifth tab.
-let coverageView='';
-let lastCaseCoverage=null;
+// One disclosure is shared by two views. Keep each view's choice only
+// while comparing the same loaded record and coverage mapping.
+let coverageState=null;
 // A proposed contrast, never a search hit. Late config must not rebuild
 // the panel and remove focus from a source link the reader is using.
 function fillCaseGap() {
@@ -269,21 +278,35 @@ function coverageRefs(ids,label,kind) {
   }
   return group;
 }
+// Keep the allowlist in sync with coverage_markdown; never display raw warnings here.
+const retrievalFailure=new RegExp('^(?:Crossref|arXiv|OpenAlex): (?:HTTP [345][0-9]{2}|TimeoutError|URLError|'+
+  'OSError|gaierror|herror|RemoteDisconnected|ConnectionError|ConnectionResetError|ConnectionRefusedError|'+
+  'ConnectionAbortedError|BrokenPipeError|SSLError|SSLCertVerificationError|ValueError|JSONDecodeError|'+
+  'UnicodeDecodeError|KeyError|IndexError|TypeError)$');
+
 function coveragePanel() {
   const panel=$('#coverage');
   const data=coverageProjection(run,choice);
   const legacy=!run.coverage && run.status==='complete';
   panel.hidden=!['evidence','report'].includes(tab) || (!data && !legacy && !run.coverage);
   if(panel.hidden) return;
-  const key=run.id+'/'+tab;
-  if(coverageView!==key) {
-    panel.open=lastCaseCoverage?.key===key ? lastCaseCoverage.open :
-      (tab==='evidence' || run.mode==='case') && !!data?.rows?.length;
-    coverageView=key;
+  if(coverageState?.record!==run || coverageState.mapping!==run.coverage ||
+     coverageState.status!==run.status) {
+    coverageState={record:run,mapping:run.coverage,status:run.status,open:{}};
+  }
+  if(coverageState.view!==tab) {
+    if(coverageState.view) coverageState.open[coverageState.view]=panel.open;
+    panel.open=coverageState.open[tab] ??
+      ((tab==='evidence' || run.mode==='case') && !!data?.rows?.length);
+    coverageState.view=tab;
   }
   $('#coverage summary b').textContent=run.mode==='case'?'案例覆盖':'检索覆盖';
   const body=$('#coverageBody'), count=$('#coverageCount'), gaps=$('#coverageGaps');
   body.replaceChildren();
+  if(run.mode==='live' && Array.isArray(run.warnings) &&
+     run.warnings.some(w=>typeof w==='string' && w===w.trimEnd() && retrievalFailure.test(w))) {
+    body.append(el('p','note warn','曾有检索请求失败；不能据此认定检索已完整执行。'));
+  }
   const rows=data?.rows || [];
   if(!data || data.status==='unavailable' || !rows.length) {
     count.textContent=legacy?'旧记录未保存检索映射':'缺少可用映射';
@@ -383,19 +406,27 @@ function showSource(s,quote='',claim=null) {
     body.append(append(el('p','note',(s.locator || '摘要节选')+' · 非全文　'),license));
   }
   if(run.mode === 'demo') body.append(el('p','note warn','合成示例，不可引用。'));
+  const value = s.abstract || '';
+  const check = claim && run.mode==='live';
+  const index = quote && (!check || !blankSavedQuoteText(quote)) ? value.indexOf(quote) : -1;
   if(claim) {
+    let note='逐字匹配不代表主张已被验证。';
+    if(check && index<0) {
+      if(blankSavedQuoteText(value)) note='本次记录没有可核对的摘要，无法核实引文。';
+      else if(blankSavedQuoteText(quote)) note='本次记录缺少引文，无法逐字核对。';
+      else note='本次保存的摘要中未找到这段引文，请核对来源。';
+    }
     const heading=append(el('div','citation-heading'),el('strong','','待核对的主张'),
       el('span','citation-status',claim.status));
     body.append(append(el('section','citation-context'),heading,
       el('div','citation-statement',claim.statement),
-      el('div','citation-note','逐字匹配不代表主张已被验证。')));
+      el('div','citation-note',note)));
   }
   const abstract = el('p',claim?'citation-abstract':'');
-  const value = s.abstract || '';
-  const index = quote ? value.indexOf(quote) : -1;
   if(index >= 0) {
     abstract.append(value.slice(0,index),el('mark','',quote),value.slice(index+quote.length));
-  } else abstract.textContent = value || '索引未提供摘要。仅凭元数据，不能核实内容。';
+  } else if(check && blankSavedQuoteText(value)) abstract.hidden=true;
+  else abstract.textContent = value || '索引未提供摘要。仅凭元数据，不能核实内容。';
   body.append(abstract);
   if(s.queries?.length) body.append(el('p','meta',(run.mode==='case'?'案例问题：':'检索式：')+s.queries.join('；')));
   const link = original(s);
@@ -478,7 +509,27 @@ function reviewLabel(review) {
   if(review.origin==='checklist') return '内置核对清单';
   return review.origin==='model' ? '模型评审' : '未记录评审来源';
 }
+// Match the server's Python str.strip(), where U+FEFF is not whitespace.
+const blankSavedQuoteText=text=>typeof text!=='string' || !/[^\p{White_Space}\x1c-\x1f]/u.test(text);
+// Match quote_issue in atlas.py: a saved citation is not evidence by itself.
+function liveQuoteIssue(e) {
+  if(typeof e?.id!=='string' || !/^S[1-9][0-9]*$/.test(e.id)) return '来源编号无效';
+  if(!Array.isArray(run.selected) || !run.selected.includes(e.id)) return '未选中该来源';
+  const rows=run.sources.filter(item=>item.id===e.id);
+  if(!rows.length) return '缺少来源记录';
+  if(rows.length!==1) return '来源编号重复';
+  if(blankSavedQuoteText(rows[0].abstract)) return '缺少摘要';
+  if(blankSavedQuoteText(e.quote)) return '缺少引文';
+  return rows[0].abstract.includes(e.quote)?'':'保存的摘要中未找到这段文字';
+}
 function citation(e,context,claim) {
+  if(run.mode==='live') {
+    const issue=liveQuoteIssue(e);
+    if(issue) {
+      const label=issue==='来源编号无效'?'编号无效':e.id;
+      return el('p','note warn','['+label+'] 引文待核对：'+issue+'。');
+    }
+  }
   const source = run.sources.find(item=>item.id===e.id);
   const ref = source ? button('['+e.id+']',()=>showSource(source,e.quote,claim)) : el('span','',e.id+' ');
   if(source) {
@@ -513,13 +564,20 @@ function traceSummary(c) {
   c.append(append(el('div','review-link'),
     el('span','',[reviewLabel(prov.review),reviewStatus(prov)].join('　·　')),b));
 }
+// A loaded snapshot survives tab changes only. Do not carry review position
+// into another run or a reloaded revision, even if the version IDs match.
+const reviewPositions=new WeakMap();
+function unfinishedLive() {
+  return run.mode==='live' && run.status!=='complete';
+}
 function snapshot(version,active) {
   const panel=el('section','snapshot'+(active?' published':''));
   const tag=version.id.toUpperCase();
   const label=version.kind==='draft'?'初稿':'修订稿';
-  const status=[label,version.id,active?'当前版本':'非当前版本'].join(' · ');
+  const saved=unfinishedLive()?(active?'最新保存稿':'较早保存稿'):'';
+  const status=[label,version.id,saved?saved+'（未完成）':active?'当前版本':'非当前版本'].join(' · ');
   const head=append(el('div','snapshot-head'),el('h3','',tag+'　'+label));
-  if(active) head.append(el('span','chip','当前版本'));
+  if(active || saved) head.append(el('span','chip',saved?saved+'（未完成）':'当前版本'));
   const source = version.origin==='editorial'?'预设案例文本 · 未调用模型':version.origin==='demo'?'固定演示 · 未调用模型':
     version.origin==='extractive'?'摘要摘录 · 非模型综合':actorLabel(version.actor);
   panel.append(head,el('p','snapshot-source',source));
@@ -544,7 +602,16 @@ function snapshot(version,active) {
         if(selected==='all'||Number(selected)===i) claimBox.append(claimView(item,label+' · 主张 '+(i+1)+' · ',status));
       }
     };
-    picker.onchange=refresh;
+    const previous=reviewPositions.get(version);
+    if(previous && previous.claims===claims && previous.count===claims.length &&
+       (previous.value==='all'||claims[previous.value]===previous.item) &&
+       [...picker.options].some(option=>option.value===previous.value)) {
+      picker.value=previous.value;
+    }
+    picker.onchange=()=>{
+      reviewPositions.set(version,{claims,count:claims.length,value:picker.value,item:claims[picker.value]});
+      refresh();
+    };
     refresh();
     panel.append(picker);
   }
@@ -606,22 +673,42 @@ function reviewPanel(c) {
   const grid=el('div','snapshots'+(multiple?'':' single'));
   for(const v of versions) grid.append(snapshot(v,v.id===prov.current));
   c.append(grid);
+  // Let readers hand off the reviewed case without tabbing back past both versions.
+  if(run.mode==='case' && run.case_id==='lost-in-the-middle-v1' && run.status==='complete') {
+    const handoff=$('#exports a.primary');
+    if(handoff) c.append(append(el('div','actions'),handoff.cloneNode(true)));
+  }
+  if(run.mode==='live' && run.status==='complete' && run.report) {
+    c.append(button('返回研究报告',()=>{
+      $('[data-tab=report]').click();
+      const target=$('#content article h3') || $('#content .note');
+      target.tabIndex=-1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'start',inline:'nearest'});
+    },'secondary'));
+  }
 }
 function report(c) {
   if(!run.report) {
     c.append(el('p','empty',run.status==='paused'?'先确认来源，再生成研究报告。':'尚未生成研究报告。'));
     return;
   }
+  if(unfinishedLive()) c.append(el('p','note warn','阶段记录 · 任务尚未完成，以下内容不是最终结论。'));
   const scope = run.synthesis==='extractive'?'这是原文摘录，不是模型综合。':'点击来源编号可在摘要中核对引文。逐字匹配不代表主张已被验证。';
   c.append(el('p','note',scope+(run.provenance?.revision?.status==='applied'?' 审查后已修订一次。':'')+
     (run.report.dropped_claims?' 未通过引文检查的主张：'+run.report.dropped_claims+'。':'')));
-  traceSummary(c);
+  const casePath=run.mode==='case' && run.case_id==='lost-in-the-middle-v1' &&
+    run.status==='complete' && run.report.claims.length;
+  if(!casePath) traceSummary(c);
   if(!run.report.claims.length) c.append(el('p','empty','没有可核查的主张。'));
-  const status=['当前报告',run.provenance?.current].filter(Boolean).join(' · ');
+  const status=[unfinishedLive()?'阶段记录（未完成）':'当前报告',run.provenance?.current].filter(Boolean).join(' · ');
   for(const claim of run.report.claims) c.append(claimView(claim,'',status));
   // Keep the one interactive coverage panel in reading and keyboard order.
-  if(run.mode==='case' && run.case_id==='lost-in-the-middle-v1' &&
-     run.status==='complete' && run.report.claims.length) c.append($('#coverage'));
+  if(casePath) {
+    c.append($('#coverage'));
+    // Forward tab order: claim → evidence gap → reason for revision.
+    traceSummary(c);
+  }
   for(const [label,items] of [['局限',run.report.limitations],['下一步',run.report.next_steps],['反方审查',run.review]]) {
     if(items?.length) c.append(append(el('div','card'),el('h3','',label),append(el('ul'),...items.map(v=>el('li','',v)))));
   }
@@ -653,10 +740,7 @@ function content() {
   const c = $('#content');
   // Restore the same <details> before clearing a report or changing views.
   const coverage=$('#coverage');
-  if(coverage.parentElement===c) {
-    lastCaseCoverage={key:coverageView,open:coverage.open};
-    $('#filters').before(coverage);
-  }
+  if(coverage.parentElement===c) $('#filters').before(coverage);
   c.replaceChildren();
   $('#filters').hidden = tab !== 'evidence' || !run.sources.length;
   $('#selection').hidden = tab !== 'evidence' || run.status !== 'paused';

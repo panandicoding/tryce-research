@@ -1,6 +1,6 @@
 # Tryce Research
 
-**v0.25** · Local-first evidence review
+**v0.44** · Local-first evidence review
 **Trace a research claim back to the passage it cites.** Tryce is a local-first review workspace for independent researchers and small teams. Send a collaborator one Markdown file with the current claim, the quoted passage, and the reason for the revision.
 
 **论文说「往往」，报告却写成了「一定」。** 用 Tryce 把这句话和原文放在一起读，看看为什么要改，哪些问题还没有证据。合作者不用安装 Tryce，也能复查你导出的报告。
@@ -46,9 +46,9 @@ Run `python3 build_preview.py preview.html` (Windows: `py build_preview.py previ
 
 The *Lost in the Middle* abstract says **often**. Does that justify **always**? Open **S1** beside the revised claim, then compare the original draft under **为什么修订？ →**. The paper is real. The drafts and review are scripted, not a replication.
 
-1. **对照原文。** 在修订结论旁点 **S1**，找到摘要里的 `often`。再点「为什么修订？ →」，对照初稿中的「一定」。高亮只标出引文，措辞是否准确由你判断。
-2. **找出证据缺口。** 同样的位置效应也会出现在中文临床问答中吗？「案例覆盖」里的 **Q2** 还没有答案。[下一步对照实验](docs/USER_GUIDE.md#v09下一步查什么)只是建议，尚未执行。
-3. **交给合作者。** 点「给同事读 · Markdown ↓」。报告先列当前结论和证据，撤回的初稿放在末尾。下载不会自动发送文件。
+1. **[对照原文](docs/USER_GUIDE.md#public-case)。** 在修订结论旁点 **S1**，找到摘要里的 `often`。再点「为什么修订？ →」，对照初稿中的「一定」。高亮只标出引文，措辞是否准确由你判断。
+2. **找出证据缺口。** 同样的位置效应也会出现在中文临床问答中吗？「案例覆盖」里的 **Q2** 还没有答案。[下一步对照实验](docs/USER_GUIDE.md#q2-comparison)只是建议，尚未执行。
+3. **交给合作者。** 在版本对照末尾点「给同事读 · Markdown ↓」。[复查报告](docs/USER_GUIDE.md#review-export)时，先看当前结论和证据，撤回的初稿放在末尾。下载不会自动发送文件。
 
 *Source · 出处：* Liu et al., [Lost in the Middle](https://aclanthology.org/2024.tacl-1.9/), TACL 2024, abstract, sentence 4. © 2024 Association for Computational Linguistics, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 

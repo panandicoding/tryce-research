@@ -123,6 +123,23 @@ class ReviewerRecovery(unittest.TestCase):
             self.api(self.runpath+"/resume",data)
         self.assertEqual(ctx.exception.code,400)
 
+    def test_checkpoint_warning_precedes_draft_until_recovery(self):
+        self.responses=["disconnect",{"issues":["Check the claim."]}]
+        self.launch_run()
+        before=self.wait("interrupted")
+        md=self.api(self.runpath+"/md")
+        self.assertTrue(md.startswith("# Fixture recovery\n\n**未完成报告 · 已中断**"))
+        self.assertLess(md.index("仅供核对进度"),md.index("## 研究主张与引文"))
+        self.assertLess(md.index("## 研究主张与引文"),md.index("original [S1]"))
+        self.assertEqual(self.api(self.runpath+"/json"),before)
+        self.api(self.runpath+"/resume",{"retry_review":"C3"})
+        after=self.wait("complete")
+        final=self.api(self.runpath+"/md")
+        self.assertTrue(final.startswith("# Fixture recovery\n\n**证据范围："))
+        self.assertNotIn("未完成报告",final)
+        self.assertIn("edited [S1]",final)
+        self.assertEqual(self.api(self.runpath+"/json"),after)
+
     def test_disconnect_restart_then_confirm_across_two_mock_providers(self):
         self.responses=["disconnect",{"issues":["Check the claim."]}]
         self.launch_run()
@@ -246,6 +263,24 @@ class ReviewerRecovery(unittest.TestCase):
         self.rejected({})
         self.assertEqual(len(self.calls),3)
         self.search.assert_called_once()
+
+
+
+    def test_export_retry_budget_real_ledger(self):
+        self.responses=["http_error"]*8 + [{"issues":False},"disconnect"]
+        self.launch_run()
+        for index in range(3,13):
+            state=self.wait("interrupted" if index==12 else "complete")
+            self.assertEqual(len(state["usage"]),index)
+            md=self.api(self.runpath+"/md")
+            self.assertEqual(state,self.api(self.runpath))
+            if index<12:
+                self.assertIn(f"待决定是否重试评审：C{index} ·",md)
+                self.api(self.runpath+"/resume",{"retry_review":f"C{index}"})
+        self.rejected({"retry_review":"C12"})
+        self.assertEqual(len(self.calls),12)
+        self.assertNotIn("待决定是否重试评审",md)
+        self.assertIn("已达到模型调用上限，不能重试评审：C12 · 结果未确认，该请求可能已计费",md)
 
 
 if __name__=="__main__":

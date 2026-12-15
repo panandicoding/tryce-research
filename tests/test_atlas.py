@@ -1,7 +1,28 @@
-import json, os, tempfile, threading, time, unittest, urllib.request, urllib.error
+import json, os, subprocess, sys, tempfile, threading, time, unittest, urllib.request, urllib.error
 from copy import deepcopy
 from unittest.mock import patch
 import atlas
+
+class LaunchTest(unittest.TestCase):
+    def test_redirected_ascii_startup(self):
+        env = dict(os.environ, PYTHONIOENCODING='ascii', ATLAS_MODELS='[]')
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryFile() as log:
+            with subprocess.Popen([sys.executable, '-B', '-S', atlas.__file__, '--port', '0'],
+                                  env=env, cwd=work, stdout=log, stderr=subprocess.STDOUT) as child:
+                try:
+                    deadline = time.monotonic() + 8
+                    while not os.fstat(log.fileno()).st_size and child.poll() is None:
+                        if time.monotonic() >= deadline:
+                            self.fail('No startup banner')
+                        time.sleep(.02)
+                    log.seek(0)
+                    banner = log.readline().decode('ascii').strip()
+                    self.assertRegex(banner, r'^Tryce Research .*http://127\.0\.0\.1:\d+$')
+                    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    with client.open(banner.split()[-1] + '/api/config', timeout=3) as response:
+                        self.assertEqual(json.load(response)['case_question'], atlas.CASE_QUESTION)
+                finally:
+                    child.kill()
 
 class AtlasTest(unittest.TestCase):
     def setUp(self):
@@ -64,6 +85,51 @@ class AtlasTest(unittest.TestCase):
         self.assertEqual(self.call(p+'/json')['id'],i)
         self.assertEqual(self.call('/api/runs')[0]['id'],i)
         b=atlas.Atlas(os.path.join(self.temp.name,'db'),{});self.assertEqual(b.get(i)['status'],'complete');b.pool.shutdown();b.db.close()
+    def test_live_title_only_unknown_membership(self):
+        ps = atlas.demo_sources()
+        for p in ps:
+            p.pop('queries', None)
+        ps[1]['abstract'] = '  '
+        ps[2]['abstract'] = ''
+        with patch('atlas.sources', return_value=(ps, [], 1)):
+            i = self.call('/api/runs', dict(question='合成检索测试', mode='live'))['id']
+            path = '/api/runs/' + i
+            self.wait(i, 'paused')
+            self.call(path + '/continue', {'selected': ['S1', 'S2']})
+            st = self.wait(i, 'complete')
+            md = self.call(path + '/md').decode()
+            self.assertIn('无法确认检索式与来源的归属', md)
+            bib = md.split('## 文献\n')[1].split('\n## 研究轨迹')[0]
+            self.assertRegex(bib, r'(?m)^- \[S2\] .* · 仅题录（本次无摘要）$')
+            self.assertEqual(bib.count('仅题录'), 1)
+            self.assertNotIn('[S3]', bib)
+            self.assertEqual(self.call(path + '/json'), st)
+
+    def test_live_excerpt_limit_counts_usable_abstracts_not_metadata(self):
+        template=atlas.demo_sources()[0]
+        papers=[template|dict(id=f'S{i}', title=f'条目{i}', abstract='短' if i<=6 else template['abstract'])
+                for i in range(1,13)]
+        with patch('atlas.sources',return_value=(papers,[],1)):
+            i=self.call('/api/runs',dict(question='摘录覆盖检查',mode='live'))['id']
+            p='/api/runs/'+i
+            self.wait(i,'paused')
+            self.call(p+'/continue',{'selected':[s['id'] for s in papers if s['id']!='S8']})
+            st=self.wait(i,'complete')
+            md=self.call(p+'/md').decode()
+        self.assertEqual(st['synthesis'],'extractive')
+        self.assertEqual(st['usage'],[])
+        self.assertIn('[S7] 摘要片段：'+template['abstract'][:195],md)
+        self.assertNotIn('暂无通过证据检查的主张。',md)
+        self.assertEqual([x['evidence'][0]['id'] for x in st['report']['claims']],
+                         ['S7','S9','S10','S11','S12'])
+        metadata=[s|{'abstract':''} for s in papers]
+        self.assertEqual(atlas.excerpts(metadata,False)['claims'],[])
+        mixed=metadata[:2]+[s|{'abstract':template['abstract']} for s in papers[2:]]
+        capped=atlas.excerpts(mixed,False)
+        self.assertEqual([x['evidence'][0]['id'] for x in capped['claims']],
+                         ['S3','S4','S5','S6','S7','S8'])
+        self.assertEqual(self.call(p+'/json'),st)
+
     def test_live_no_network_fixture(self):
         p=atlas.demo_sources()[0]|{'origin':'Crossref','url':'https://doi.org/10.example/1','kind':'article'}
         with patch('atlas.sources',return_value=([p],[],1)) as f:
@@ -76,8 +142,43 @@ class AtlasTest(unittest.TestCase):
             self.assertEqual(st['provenance']['review']['actor']['status'],'not_called')
             self.assertFalse(st['usage'])
             md=self.call('/api/runs/'+i+'/md').decode()
+            notice='以下为内置核对清单，不是模型评审意见。'
+            self.assertIn('## 反方审查\n\n'+notice+'\n\n- '+st['review'][0],md)
+            for change in ({'status':'stopped'}, {'review':['与存档不一致']}, {'mode':'demo'}):
+                self.assertNotIn(notice,atlas.markdown(st|change))
+            older=deepcopy(st)
+            older.pop('provenance')
+            self.assertNotIn(notice,atlas.markdown(older))
             self.assertIn(' · [来源页 S1](<https://doi.org/10.example/1>)',md)
             self.assertEqual(self.call('/api/runs/'+i+'/json'),st)
+    def test_live_audit_distinguishes_selected_records_from_abstracts(self):
+        question = "不同检索来源的摘要覆盖"
+        ps = atlas.demo_sources()
+        ps[1]['abstract'] = ''
+        ps[2]['abstract'] = ' \t\n '
+        for p in ps:
+            p['queries'] = [question]
+        for selected, counts in (
+                (['S1', 'S3'], (2, 1, 1)),
+                (['S2', 'S3'], (2, 0, 2)),
+                (['S1', 'S4'], (2, 2, 0))):
+            with self.subTest(selected=selected), patch('atlas.sources', return_value=(ps, [], 1)):
+                i = self.call('/api/runs', {'question': question, 'mode': 'live'})['id']
+                path = '/api/runs/' + i
+                self.wait(i, 'paused')
+                message = '已选来源 %d 条 · 有摘要 %d 条 · 仅题录 %d 条' % counts
+                # The provisional select-all state must not be reported as a
+                # confirmed choice (before the user confirms the selected subset).
+                self.assertNotIn('已选来源 ', self.call(path + '/md').decode().split('## 研究轨迹')[1])
+                self.call(path + '/continue', {'selected': selected})
+                st = self.wait(i, 'complete')
+                self.assertEqual(st['selected'], selected)
+                self.assertEqual([e['message'] for e in st['events'] if e['message'].startswith('已选来源 ')], [message])
+                self.assertNotIn('证据已选定 · 2 条', [e['message'] for e in st['events']])
+                self.assertIn(message, self.call(path + '/md').decode().split('## 研究轨迹')[1])
+                self.assertEqual(self.call(path + '/json'), st)
+                self.assertEqual(st['usage'], [])
+
     def test_source_navigation_is_local_to_each_current_claim(self):
         papers=atlas.demo_sources()
         for p in papers:
@@ -217,6 +318,37 @@ class AtlasTest(unittest.TestCase):
         self.assertEqual(m.call_count,len(responses))
         return st
 
+    def test_recipient_rechecks_saved_quotes_in_live_markdown(self):
+        st=self._run_fixture([(self._packet(),{}),({'issues':['检查范围']},{}),
+                              (self._packet('新主张','S2'),{})])
+        path='/api/runs/'+st['id']
+        original=self.call(path+'/md').decode()
+        self.assertNotIn('引文待核对',original)
+        stale=deepcopy(st)
+        for p in stale['sources']:
+            p.update(abstract='不同的摘要内容',url='https://example.org/'+p['id'])
+        self.a.save(stale)
+        md=self.call(path+'/md').decode()
+        self.assertEqual(md.count('引文待核对：保存的摘要中未找到这段文字'),3)
+        self.assertNotIn('引文核查仅确认',md)
+        self.assertNotIn('[来源页 ',md)
+        self.assertNotIn('摘要片段：',md)
+        self.assertEqual(self.call(path+'/json'),stale)
+        quote=st['report']['claims'][0]['evidence'][0]['quote']
+        for changes,why in [({'selected':['S1']},'未选中该来源'),
+                            ({'sources':st['sources'][:1]},'缺少来源记录'),
+                            ({'sources':st['sources']*2},'来源编号重复'),
+                            ({'sources':[p|dict(abstract=' ') for p in st['sources']]},'缺少摘要')]:
+            check=atlas.markdown(st|changes)
+            self.assertIn('[S2] 引文待核对：'+why,check)
+            self.assertNotIn(quote,check)
+        older=deepcopy(st)
+        del older['provenance']['versions'][0]['report']['claims'][0]['evidence'][0]['quote']
+        check=atlas.markdown(older)
+        self.assertIn('[S1] 引文待核对：缺少引文',check)
+        self.assertIn('[S2] 摘要片段：'+quote,check)
+        self.assertNotIn('引文核查仅确认',check)
+
     def test_real_revision_provenance_and_export(self):
         tokens={'reported_model':'editor-2026','input':35,'output':21,
                 'unexpected':'secret-configuration','private':'http://127.0.0.1:8888/private-test'}
@@ -309,6 +441,7 @@ class AtlasTest(unittest.TestCase):
                 self.assertEqual(p['revision']['status'],revision)
                 self.assertEqual(p['current'],'v1')
                 self.assertIn('## 反方审查\n',atlas.markdown(s))
+                self.assertEqual('以下为内置核对清单，不是模型评审意见。' in atlas.markdown(s),origin=='checklist')
                 self.assertFalse(s['revised'])
                 self.assertEqual(s['report'],p['versions'][0]['report'])
                 self.assertNotIn('secret-configuration',json.dumps(s))

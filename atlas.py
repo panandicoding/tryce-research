@@ -330,7 +330,10 @@ def checked_report(packet, papers):
 
 def excerpts(papers, demo):
     claims=[]
-    for p in papers[:6]:
+    # Title-only and short records do not consume the six excerpt slots.
+    for p in papers:
+        if len(claims) >= 6:
+            break
         if not has_abstract(p) or len(p["abstract"]) < 12:
             continue
         statement = (f'演示初稿：《{p["title"]}》足以判定错误来自计算而非取数。'
@@ -410,7 +413,7 @@ def provenance_markdown(st, *, linked=False):
         for j, claim in enumerate(report["claims"], 1):
             out.append(f'- {version["id"]}.{j}：{claim["statement"]}')
             for ref in claim["evidence"]:
-                out.append(f'  - [{ref["id"]}] 摘要片段：{ref["quote"]}')
+                out.append(quote_line(st, ref))
             if claim["caveat"]:
                 out.append("  - 局限：" + claim["caveat"])
         if not report["claims"]:
@@ -484,6 +487,43 @@ def case_markdown(st):
     return "\n".join(lines)
 
 
+def quote_id(ref):
+    sid = ref.get('id')
+    return sid if isinstance(sid, str) and re.fullmatch(r'S[1-9][0-9]*', sid) else '编号无效'
+
+
+def quote_issue(st, ref):
+    """Recheck live citations against saved, selected abstracts only."""
+    if st.get('mode') != 'live':
+        return ''
+    sid = quote_id(ref)
+    if sid == '编号无效':
+        return '来源编号无效'
+    if sid not in (st.get('selected') or []):
+        return '未选中该来源'
+    rows = [p for p in st.get('sources', []) if p.get('id') == sid]
+    if not rows:
+        return '缺少来源记录'
+    if len(rows) != 1:
+        return '来源编号重复'
+    if not has_abstract(rows[0]):
+        return '缺少摘要'
+    quote = ref.get('quote')
+    if not isinstance(quote, str) or not quote.strip():
+        return '缺少引文'
+    if quote not in rows[0]['abstract']:
+        return '保存的摘要中未找到这段文字'
+    return ''
+
+
+def quote_line(st, ref, page=''):
+    issue = quote_issue(st, ref)
+    prefix = f"  - [{quote_id(ref)}] "
+    if issue:
+        return prefix + '引文待核对：' + issue + '。'
+    return prefix + '摘要片段：' + ref['quote'] + page
+
+
 def source_page(st, evidence):
     """A saved source page, not a deep link to the quoted passage or a new lookup."""
     sid, quote = evidence['id'], evidence['quote']
@@ -521,18 +561,30 @@ def markdown(st):
     else:
         label=('**证据范围：文献元数据与摘要，不是全文或实验复现。**\n\n'
                '**引文核查仅确认所选摘要中有这段文字，不判断摘要是否支持主张。**')
+        versions = (st.get('provenance') or {}).get('versions', [])
+        reports = [st.get('report') or {}] + [v['report'] for v in versions]
+        if any(quote_issue(st, ref) for report in reports
+               for claim in report.get('claims', []) for ref in claim['evidence']):
+            label = ('**证据范围：文献元数据与摘要，不是全文或实验复现。**\n\n'
+                     '**正文或历史版本中有引文待核对。仅展示能在已选摘要中逐字找到的引文，不判断其是否支持主张。**')
         heading='## 研究主张与引文'
         if linked:
             heading += ' · 当前修订稿 v2'
-    out=['# '+st['question'],'',label,'',heading]
+    out=['# '+st['question'],'']
+    if st['mode']=='live' and st['status']!='complete':
+        state={'interrupted':'已中断','failed':'失败','stopped':'已停止',
+               'paused':'等待确认来源','queued':'排队中','running':'运行中'}.get(st['status'],'状态待核对')
+        out += [f'**未完成报告 · {state}**', '',
+                '这是导出时的阶段记录，仅供核对进度。请勿把下文作为最终结论。', '']
+    out += [label,'',heading]
     for c in st.get('report',{}).get('claims',[]):
-        out+=['','- '+c['statement']+' '+', '.join('['+v['id']+']' for v in c['evidence'])]
+        out+=['','- '+c['statement']+' '+', '.join('['+quote_id(v)+']' for v in c['evidence'])]
         linked_sources = set()
         for e in c['evidence']:
-            page = '' if e['id'] in linked_sources else source_page(st, e)
+            page = '' if quote_issue(st, e) or e['id'] in linked_sources else source_page(st, e)
             if page:
                 linked_sources.add(e['id'])
-            out.append('  - ['+e['id']+'] 摘要片段：'+e['quote']+page)
+            out.append(quote_line(st, e, page))
         if c['caveat']:out+=['  - 局限：'+c['caveat']]
     if not st.get('report',{}).get('claims'):out+=['','暂无通过证据检查的主张。']
     for k,t in [('limitations','局限'),('next_steps','下一步')]:
@@ -540,12 +592,24 @@ def markdown(st):
     review_heading = '## 反方审查'
     if linked:
         review_heading += ' · R1 针对初稿 v1，不是对修订稿 v2 的评审'
-    out+=['',review_heading]+['- '+v for v in st.get('review',[])]
+    out+=['',review_heading]
+    trace=st.get('provenance') or {}
+    review=trace.get('review') or {}
+    versions=trace.get('versions') or []
+    if (st['mode']=='live' and st['status']=='complete' and trace.get('schema')==1
+            and trace.get('current')=='v1' and len(versions)==1 and versions[0].get('id')=='v1'
+            and review.get('origin')=='checklist' and review.get('id')=='R1'
+            and review.get('version')=='v1' and st.get('review')
+            and [item.get('text') for item in review.get('issues',[])]==st['review']):
+        out+=['','以下为内置核对清单，不是模型评审意见。','']
+    out+=['- '+v for v in st.get('review',[])]
     out+=coverage_markdown(st)
     out+=provenance_markdown(st, linked=linked)
     out+=['','## 文献']
     for p in st.get('sources',[]):
-        if p['id'] in st.get('selected',[]):out+=['- ['+p['id']+'] '+p['title']+(' · '+p['url'] if p['url'] else '')]
+        if p['id'] in st.get('selected',[]):
+            note = ' · 仅题录（本次无摘要）' if st.get('mode') == 'live' and not has_abstract(p) else ''
+            out+=['- ['+p['id']+'] '+p['title']+(' · '+p['url'] if p['url'] else '')+note]
     out+=['','## 研究轨迹','- 检索式：'+'；'.join(st.get('plan',{}).get('queries',[])),
           '- 流程：'+st['status'], '- 生成时间：'+st.get('updated','')]
     purposes={'plan':'规划','draft':'初稿','review':'评审','revision':'修订'}
@@ -554,7 +618,10 @@ def markdown(st):
             out.append('- '+purposes[call['purpose']]+'：'+actor_label(actor(call)))
     if st.get('review_retry'):
         item=st['review_retry']
-        out.append('- 待决定是否重试评审：'+item['call_id']+' · '+('结果未确认，可能重复计费' if item['reason']=='unknown' else CALL_LABELS[item['reason']]))
+        if len(st.get('usage', [])) >= 12:
+            out.append('- 已达到模型调用上限，不能重试评审：'+item['call_id']+' · '+('结果未确认，该请求可能已计费' if item['reason']=='unknown' else CALL_LABELS[item['reason']]))
+        else:
+            out.append('- 待决定是否重试评审：'+item['call_id']+' · '+('结果未确认，可能重复计费' if item['reason']=='unknown' else CALL_LABELS[item['reason']]))
     out+=['- '+a['time']+' · '+a['message'] for a in st.get('events',[])]
     return '\n'.join(out)+'\n'
 
@@ -853,7 +920,11 @@ class Atlas:
                         s['status']='failed';self.event(s,'没有取回文献。请检查网络或改用更具体的检索词；没有生成结论。');return
                     self.event(s,'已载入公开论文摘要节选，未发起检索。' if s['mode']=='case' else f'检索完成 · {len(result)} 条去重记录')
                 elif k==2:
-                    self.event(s,f'证据已选定 · {len(ps)} 条')
+                    if s['mode']=='live':
+                        n=sum(has_abstract(p) for p in ps)
+                        self.event(s,f'已选来源 {len(ps)} 条 · 有摘要 {n} 条 · 仅题录 {len(ps)-n} 条')
+                    else:
+                        self.event(s,f'证据已选定 · {len(ps)} 条')
                 elif k==3:self.draft(s,ps)
                 elif k==4:
                     self.review(s,ps)
@@ -929,5 +1000,5 @@ def serve(atlas,port):
     return ThreadingHTTPServer(('127.0.0.1',port),HTTP)
 def main():
     p=argparse.ArgumentParser();p.add_argument('--port',type=int,default=8765);p.add_argument('--db',default='atlas.sqlite3');a=p.parse_args()
-    h=serve(Atlas(a.db),a.port);print(f'Tryce Research → http://127.0.0.1:{h.server_port}',flush=True);h.serve_forever()
+    h=serve(Atlas(a.db),a.port);print(f'Tryce Research -> http://127.0.0.1:{h.server_port}',flush=True);h.serve_forever()
 if __name__=='__main__':main()
