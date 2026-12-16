@@ -318,6 +318,60 @@ class AtlasTest(unittest.TestCase):
         self.assertEqual(m.call_count,len(responses))
         return st
 
+    def test_saved_claims_link_their_own_sources(self):
+        st=self._run_fixture([(self._packet(),{}),({'issues':['检查证据范围']},{}),
+                              (self._packet('新主张','S2'),{})])
+        path='/api/runs/'+st['id']
+        for p in st['sources']:
+            p['url']='https://example.org/paper/'+p['id']
+        refs=st['provenance']['versions'][0]['report']['claims'][0]['evidence']
+        refs.append(deepcopy(refs[0]))
+        self.a.save(st)
+        md=self.call(path+'/md').decode()
+        current,history=md.split('### v1 · ')
+        old,new=history.split('### v2 · ')
+        for part,sid in ((current,'S2'),(old,'S1'),(new,'S2')):
+            self.assertEqual(part.count('[来源页 '),1)
+            self.assertIn(f'[来源页 {sid}](<https://example.org/paper/{sid}>)',part)
+        self.assertEqual(self.call(path+'/json'),st)
+        self.assertNotIn('[来源页 ',atlas.markdown(st|{'status':'interrupted'}))
+        self.assertNotIn('[来源页 S1]',atlas.markdown(st|{'selected':['S2']}))
+        refs[0]['quote']='未收录的引文'
+        self.assertEqual(atlas.markdown(st).count('[来源页 S1]'),1)
+
+    def test_literal_live_bibliography_titles(self):
+        st=self._run_fixture([(self._packet(),{}),({'issues':[]},{})])
+        title='Evaluating *few-shot* labels with [MASK] and `delta`'
+        st['sources'][0].update(title=title,url='https://example.org/article')
+        st['sources'][1].update(title='~~pilot~~ estimates',abstract='',url='')
+        st['sources'].extend([dict(id='S3',title='Plain title',abstract='Available',url=''),
+                              dict(id='S4',title='Excluded title',abstract='',url='')])
+        st['selected'].append('S3')
+        self.a.save(st)
+        path='/api/runs/'+st['id']
+        md=self.call(path+'/md').decode()
+        self.assertIn('- [S1] `` '+title+' `` · https://example.org/article',md)
+        self.assertIn('- [S2] ` ~~pilot~~ estimates ` · 仅题录（本次无摘要）',md)
+        self.assertIn('- [S3] Plain title\n',md)
+        self.assertNotIn('Excluded title',md)
+        self.assertEqual(self.call(path+'/json'),st)
+        self.assertIn('- [S1] '+title,atlas.markdown(st|{'mode':'demo'}))
+
+    def test_literal_live_excerpt_in_current_and_saved_markdown(self):
+        st=self._run_fixture([(self._packet(),{}),({'issues':[]},{})])
+        quote=r'α *score* + β `delta` uses x_1, ~~y~~, [a](b) and \(α < β\).'
+        escaped='`` '+quote+' ``'
+        st['sources'][0].update(abstract=quote,url='https://example.org/article')
+        for report in (st['report'],st['provenance']['versions'][0]['report']):
+            report['claims'][0]['evidence'][0]['quote']=quote
+        self.a.save(st)
+        path='/api/runs/'+st['id']
+        md=self.call(path+'/md').decode()
+        self.assertEqual(md.count('摘要片段：'+escaped),2)
+        self.assertEqual(md.count(escaped+' · [来源页 S1](<https://example.org/article>)'),2)
+        self.assertEqual(self.call(path+'/json'),st)
+        self.assertIn('摘要片段：'+quote,atlas.markdown(st|{'mode':'demo'}))
+
     def test_recipient_rechecks_saved_quotes_in_live_markdown(self):
         st=self._run_fixture([(self._packet(),{}),({'issues':['检查范围']},{}),
                               (self._packet('新主张','S2'),{})])

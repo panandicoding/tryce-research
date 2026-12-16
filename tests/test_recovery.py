@@ -175,6 +175,51 @@ class ReviewerRecovery(unittest.TestCase):
         for secret in ("fixture-only-key-", "127.0.0.1:", atlas.SYS):
             self.assertNotIn(secret,exported)
 
+    def test_empty_review_explained_only_for_matching_completed_model_call(self):
+        self.responses=[{"issues":[]}]
+        self.launch_run()
+        st=self.wait("complete")
+        notice="评审模型未提出意见，不代表已证实报告中的主张。"
+        md=self.api(self.runpath+"/md")
+        self.assertEqual(md.split("## 反方审查")[1].split("## 检索覆盖")[0].strip(),notice)
+        self.assertEqual(self.api(self.runpath+"/json"),st)
+        trace=st["provenance"]
+        for change in ({"status":"interrupted"},{"mode":"demo"},{"mode":"case"},
+                       {"provenance":None},{"review_retry":{}},{"models":{}},
+                       {"review":["comment"]},{"usage":[]},
+                       {"provenance":trace|{"review":trace["review"]|{"actor":atlas.actor()}}},
+                       {"provenance":trace|{"current":"v2"}}):
+            self.assertNotIn(notice,atlas.markdown(st|change))
+
+    def test_review_fallback_is_explained_next_to_checklist(self):
+        self.responses=["http_error",{"issues":False},{"issues":[]}]
+        self.launch_run()
+        def section(md):
+            return md.split("## 反方审查")[1].split("## 检索覆盖")[0]
+        for index,cause in [(3,"模型评审调用失败"),(4,"模型评审返回格式不兼容")]:
+            st=self.wait("complete")
+            part=section(self.api(self.runpath+"/md"))
+            notice=cause+"；尚未决定是否重试评审。"
+            self.assertIn(notice,part)
+            self.assertLess(part.index(notice),part.index("- 结构化检查"))
+            self.assertEqual(self.api(self.runpath+"/json"),st)
+            for change in ({'review_retry':None},
+                           {'review_retry':st['review_retry']|{'call_id':'C1'}},
+                           {'status':'interrupted'},{'models':{}}):
+                self.assertNotIn(notice,section(atlas.markdown(st|change)))
+            capped=deepcopy(st)
+            for j in range(index+1,13):
+                capped['usage'].append(capped['usage'][-1]|{'id':f'C{j}'})
+            capped['provenance']['review']['actor']['call_id']='C12'
+            capped['review_retry']['call_id']='C12'
+            capped_part=section(atlas.markdown(capped))
+            self.assertIn(cause+"；已达到调用上限，不能重试评审。",capped_part)
+            self.assertNotIn(notice,capped_part)
+            self.api(self.runpath+"/resume",{"retry_review":"C"+str(index)})
+        self.wait("complete")
+        self.assertNotIn("重试评审",section(self.api(self.runpath+"/md")))
+        self.assertIn("评审模型未提出意见，不代表已证实报告中的主张。",section(self.api(self.runpath+"/md")))
+
     def test_completed_fallback_retry_is_explicit_and_scoped(self):
         self.responses=["http_error",{"issues":False},{"issues":[]}]
         self.launch_run()

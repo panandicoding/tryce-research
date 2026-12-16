@@ -172,7 +172,14 @@ function exportInfo(mode,state) {
   };
   return mode==='case'?{md:'给同事读 · Markdown',json:'完整记录 · JSON'}:{md:'MD',json:'JSON'};
 }
-function paint() {
+function completedComparison(record) {
+  const p=record.provenance, versions=p?.versions;
+  return record.mode==='live' && record.status==='complete' && !!record.report &&
+    p?.current==='v2' && p.revision?.status==='applied' && Array.isArray(versions) &&
+    versions.length===2 && versions[0]?.id==='v1' && versions[0].kind==='draft' &&
+    !!versions[0].report && versions[1]?.id==='v2' && versions[1].kind==='revision' && !!versions[1].report;
+}
+function paint(preserveHistoryFocus=true) {
   const state = run?.status || 'idle';
   const demo = run?.mode === 'demo';
   const paperCase = run?.mode === 'case';
@@ -198,7 +205,7 @@ function paint() {
     if(current) li.setAttribute('aria-current','step');
     return li;
   }));
-  renderHistory();
+  renderHistory(preserveHistoryFocus);
   const ops = $('#ops');
   ops.replaceChildren();
   $('#exports').replaceChildren();
@@ -686,6 +693,11 @@ function reviewPanel(c) {
       target.focus({preventScroll:true});
       target.scrollIntoView({block:'start',inline:'nearest'});
     },'secondary'));
+    if(completedComparison(run)) {
+      const link=$('#exports a.primary');
+      if(link) c.append(el('p','meta','转发前请检查报告中的检索式、旧稿、评审意见和模型调用记录。'),
+        append(el('div','actions'),link.cloneNode(true)));
+    }
   }
 }
 function report(c) {
@@ -753,17 +765,27 @@ function content() {
   if(!shown.length) c.append(el('p','empty',run.sources.length?'没有匹配的来源，请调整搜索或筛选条件。':'当前暂无文献。'));
   for(const s of shown) c.append(sourceCard(s));
 }
-function renderHistory() {
+function renderHistory(preserveFocus=true) {
+  const list = $('#history');
+  // A poll can rebuild this list while someone is tabbing between runs.
+  const active = document.activeElement;
+  const keep = preserveFocus && active?.parentElement===list ? active.dataset.runId : null;
+  let nextFocus;
   $('#historyCount').textContent = records.length;
-  $('#history').replaceChildren(...records.map(x=>{
+  list.replaceChildren(...records.map(x=>{
     const b = button('',()=>load(x.id,true),x.id===run?.id?'active':'');
+    b.dataset.runId = x.id;
+    if(keep && keep===x.id) nextFocus=b;
     b.title = x.question;
     if(x.id===run?.id) b.setAttribute('aria-current','page');
     return append(b,el('b','',x.question),el('small','',[
       x.mode==='case'?'公开论文案例':x.mode==='demo'?'演示':'正式',statuses[x.status],!offline && dateLabel(x.updated)
     ].filter(Boolean).join(' · ')));
   }));
-  if(!records.length) $('#history').append(el('p','','启动研究后，可在这里继续任务或查看报告。'));
+  if(nextFocus && document.activeElement===document.body && nextFocus.getClientRects().length) {
+    nextFocus.focus({preventScroll:true});
+  }
+  if(!records.length) list.append(el('p','','启动研究后，可在这里继续任务或查看报告。'));
 }
 async function refreshHistory() {
   const version = ++historyVersion;
@@ -779,12 +801,23 @@ function closeNav() {
   $('#navigation').classList.remove('open');
   $('#menuToggle').setAttribute('aria-expanded','false');
 }
+// Rebuilding an unchanged draft detaches the citation that opened the dialog.
+// Keep the original DOM through idle review polls; changed data always wins.
+function keepDraftView(current,next,view,go) {
+  return !go && view==='report' && current?.mode==='live' &&
+    current.status==='running' && !!current.report &&
+    JSON.stringify(current)===JSON.stringify(next);
+}
 async function load(id,go=false) {
   if(go) { epoch++; clearTimeout(timer); closeNav(); }
   const seq = epoch;
   try {
     const next = await api('runs/'+id);
     if(seq!==epoch) return;
+    if(keepDraftView(run,next,tab,go)) {
+      timer=setTimeout(()=>load(id),1150);
+      return;
+    }
     const different = run?.id !== id;
     choice = selectionFor(next);
     if(different || run?.status!==next.status) {
@@ -794,7 +827,7 @@ async function load(id,go=false) {
     }
     if(different) { $('#search').value=''; $('#filter').value='all'; }
     run = next;
-    paint();
+    paint(!go);
     if(go) { window.scrollTo(0,0); $('#title').focus({preventScroll:true}); }
     if(['running','queued'].includes(run.status)) timer = setTimeout(()=>load(id),1150);
     if(go || !['running','queued'].includes(run.status)) await refreshHistory();
@@ -831,7 +864,7 @@ function compose(previous) {
     sel.value = previous?.models?.[role] || '';
     if(!sel.value || sel.selectedOptions[0]?.disabled) sel.value='';
   }
-  updateCount(); selectionMode(); paint();
+  updateCount(); selectionMode(); paint(false);
   window.scrollTo(0,0);
   $('#question').focus({preventScroll:true});
   refreshHistory().catch(error);

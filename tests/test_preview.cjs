@@ -23,9 +23,30 @@ for(const changed of [{updated:'later'},{selected:['S2']},{events:['stop','resum
   assert.equal(picks({...gate,...changed}),(changed.selected || gate.selected).join(','));
   assert.equal(picks(gate),'S1,S2');
 }
+const keepDraftView=vm.runInNewContext(
+  script.slice(script.indexOf('function keepDraftView('),script.indexOf('async function load('))+
+  '\nkeepDraftView',{});
+const reading={id:'a',mode:'live',status:'running',report:{claims:[{statement:'初稿'}]},sources:[{id:'S1'}]};
+assert.equal(keepDraftView(reading,JSON.parse(JSON.stringify(reading)),'report',false),true);
+for(const change of [{id:'b'},{status:'complete'},{report:{claims:[]}},{sources:[]},{warnings:['new']}])
+  assert.equal(keepDraftView(reading,{...reading,...change},'report',false),false);
+assert.equal(keepDraftView(reading,reading,'report',true),false);
+assert.equal(keepDraftView(reading,reading,'evidence',false),false);
+assert.equal(keepDraftView(null,reading,'report',false),false);
 const exportInfo=vm.runInNewContext(
-  script.slice(script.indexOf('function exportInfo('),script.indexOf('function paint()'))+
+  script.slice(script.indexOf('function exportInfo('),script.indexOf('function paint('))+
   '\nexportInfo',{});
+const comparison=vm.runInNewContext(
+  script.slice(script.indexOf('function completedComparison('),script.indexOf('function paint('))+
+  '\ncompletedComparison',{});
+const pair=[{id:'v1',kind:'draft',report:{}},{id:'v2',kind:'revision',report:{}}];
+const saved={current:'v2',revision:{status:'applied'},versions:pair};
+const finished={mode:'live',status:'complete',report:{},provenance:saved};
+assert.equal(comparison(finished),true);
+for(const patch of [{mode:'case'},{mode:'demo'},{report:null},{status:'interrupted'},
+  {status:'stopped'},{status:'failed'},{provenance:null},{provenance:{...saved,current:'v1'}},
+  {provenance:{...saved,revision:{status:'skipped'}}},{provenance:{...saved,versions:pair.slice(0,1)}},
+  {provenance:{...saved,versions:[pair[0],pair[0]]}}]) assert.equal(comparison({...finished,...patch}),false);
 const live=exportInfo('live','complete');
 assert.equal(live.md,'阅读报告 · Markdown');
 assert.equal(live.json,'完整记录 · JSON');

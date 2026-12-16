@@ -412,8 +412,7 @@ def provenance_markdown(st, *, linked=False):
                 "- 生成方式：" + ORIGIN_LABELS[version["origin"]] + " · " + actor_label(version["actor"])]
         for j, claim in enumerate(report["claims"], 1):
             out.append(f'- {version["id"]}.{j}：{claim["statement"]}')
-            for ref in claim["evidence"]:
-                out.append(quote_line(st, ref))
+            out.extend(claim_quote_lines(st, claim))
             if claim["caveat"]:
                 out.append("  - 局限：" + claim["caveat"])
         if not report["claims"]:
@@ -516,12 +515,24 @@ def quote_issue(st, ref):
     return ''
 
 
+def markdown_literal(text):
+    if re.search(r'[\\*`_~\[\]<&]', text):
+        # GFM code spans keep notation literal, even inside auto-linked URLs.
+        # Outgrow any embedded backtick run; GFM strips one padding space per side.
+        fence = '`' * (1 + max(map(len, re.findall(r'`+', text)), default=0))
+        text = f'{fence} {text} {fence}'
+    return text
+
+
 def quote_line(st, ref, page=''):
     issue = quote_issue(st, ref)
     prefix = f"  - [{quote_id(ref)}] "
     if issue:
         return prefix + '引文待核对：' + issue + '。'
-    return prefix + '摘要片段：' + ref['quote'] + page
+    quote = ref['quote']
+    if st.get('mode') == 'live':
+        quote = markdown_literal(quote)
+    return prefix + '摘要片段：' + quote + page
 
 
 def source_page(st, evidence):
@@ -549,6 +560,15 @@ def source_page(st, evidence):
     except ValueError:
         return ''
     return f" · [来源页 {sid}](<{url.replace('&', '&amp;')}>)"
+
+
+def claim_quote_lines(st, claim):
+    linked_sources = set()
+    for e in claim['evidence']:
+        page = '' if quote_issue(st, e) or e['id'] in linked_sources else source_page(st, e)
+        if page:
+            linked_sources.add(e['id'])
+        yield quote_line(st, e, page)
 
 
 def markdown(st):
@@ -579,12 +599,7 @@ def markdown(st):
     out += [label,'',heading]
     for c in st.get('report',{}).get('claims',[]):
         out+=['','- '+c['statement']+' '+', '.join('['+quote_id(v)+']' for v in c['evidence'])]
-        linked_sources = set()
-        for e in c['evidence']:
-            page = '' if quote_issue(st, e) or e['id'] in linked_sources else source_page(st, e)
-            if page:
-                linked_sources.add(e['id'])
-            out.append(quote_line(st, e, page))
+        out.extend(claim_quote_lines(st, c))
         if c['caveat']:out+=['  - 局限：'+c['caveat']]
     if not st.get('report',{}).get('claims'):out+=['','暂无通过证据检查的主张。']
     for k,t in [('limitations','局限'),('next_steps','下一步')]:
@@ -602,6 +617,34 @@ def markdown(st):
             and review.get('version')=='v1' and st.get('review')
             and [item.get('text') for item in review.get('issues',[])]==st['review']):
         out+=['','以下为内置核对清单，不是模型评审意见。','']
+        usage = st.get('usage') or []
+        last = usage[-1] if usage else {}
+        if (last.get('purpose') == last.get('role') == 'review'
+                and last.get('status') in ('failed', 'incompatible')
+                and last.get('id') == 'C'+str(len(usage))
+                and last.get('model') and last.get('profile')
+                and last['profile'] == (st.get('models') or {}).get('review')
+                and review.get('actor') == actor(last)
+                and st.get('review_retry') == review_retry(last)):
+            cause = '模型评审调用失败' if last['status']=='failed' else '模型评审返回格式不兼容'
+            action = '已达到调用上限，不能重试评审。' if len(usage)>=12 else '尚未决定是否重试评审。'
+            out += [cause+'；'+action, '']
+    if (st['mode']=='live' and st['status']=='complete' and st.get('stage')==6
+            and st.get('review')==review.get('issues')==[] and 'review_retry' not in st
+            and trace.get('schema')==1 and trace.get('current')=='v1'
+            and len(versions)==1 and versions[0].get('id')=='v1'
+            and versions[0].get('kind')=='draft' and versions[0].get('report')==st.get('report')
+            and review.get('origin')=='model' and review.get('id')=='R1'
+            and review.get('version')=='v1' and st.get('revised') is False
+            and trace.get('revision')==dict(status='skipped',actor=actor())):
+        usage = st.get('usage') or []
+        last = usage[-1] if usage else {}
+        if (last.get('purpose') == last.get('role') == 'review'
+                and last.get('status') == 'ok' and last.get('id') == 'C'+str(len(usage))
+                and last.get('model') and last.get('provider') and last.get('profile')
+                and last['profile'] == (st.get('models') or {}).get('review')
+                and review.get('actor') == actor(last)):
+            out+=['','评审模型未提出意见，不代表已证实报告中的主张。']
     out+=['- '+v for v in st.get('review',[])]
     out+=coverage_markdown(st)
     out+=provenance_markdown(st, linked=linked)
@@ -609,7 +652,8 @@ def markdown(st):
     for p in st.get('sources',[]):
         if p['id'] in st.get('selected',[]):
             note = ' · 仅题录（本次无摘要）' if st.get('mode') == 'live' and not has_abstract(p) else ''
-            out+=['- ['+p['id']+'] '+p['title']+(' · '+p['url'] if p['url'] else '')+note]
+            title = markdown_literal(p['title']) if st['mode'] == 'live' else p['title']
+            out+=['- ['+p['id']+'] '+title+(' · '+p['url'] if p['url'] else '')+note]
     out+=['','## 研究轨迹','- 检索式：'+'；'.join(st.get('plan',{}).get('queries',[])),
           '- 流程：'+st['status'], '- 生成时间：'+st.get('updated','')]
     purposes={'plan':'规划','draft':'初稿','review':'评审','revision':'修订'}
