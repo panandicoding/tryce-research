@@ -1,6 +1,6 @@
 # Tryce Research
 
-**v0.52** · Local-first evidence review
+**v0.67** · Local-first evidence review
 **Trace a research claim back to the passage it cites.** Tryce is a local-first review workspace for independent researchers and small teams. Send a collaborator one Markdown file with the current claim, the quoted passage, and the reason for the revision.
 
 **论文说「往往」，报告却写成了「一定」。** 用 Tryce 把这句话和原文放在一起读，看看为什么要改，哪些问题还没有证据。合作者不用安装 Tryce，也能复查你导出的报告。
@@ -64,8 +64,8 @@ Choose **正式 · 检索真实文献**. Select abstracts before synthesis. Use 
 
 | 工作环节 | 你可以核对什么 |
 | --- | --- |
-| 筛选文献 | 检索题录与摘要，不自动阅读全文。确认勾选后，再看[哪些检索式有对应来源](docs/USER_GUIDE.md#v05检索覆盖)。 |
-| 复查结论 | 对照主张和摘要节选，有链接时可打开来源页。沿[修订记录](docs/USER_GUIDE.md#v04评审溯源)查看评审针对的是哪一稿。正式导出区分模型没提意见、模型评审没完成，以及由内置清单接替的情况。 |
+| 筛选文献 | 检索题录与摘要，不自动阅读全文。同名但 DOI 不同的论文分开保留。确认勾选后，再看[哪些检索式有对应来源](docs/USER_GUIDE.md#v05检索覆盖)。 |
+| 复查结论 | 对照主张和摘要节选，有链接时可打开来源页。沿[修订记录](docs/USER_GUIDE.md#v04评审溯源)查看评审针对的是哪一稿；达到调用上限而未改稿时，仍能看见原因与评审意见。 |
 | 分享结果 | 正式报告有修订稿时，可在版本对照末尾下载 Markdown。引文与文献标题保留原始符号，旧稿引文旁也可打开来源页。JSON 保留更完整的记录，可能包括未选来源。 |
 
 **Privacy · 分享前检查**　Live searches send queries to external indexes. Cloud models may receive questions and abstracts and incur charges. Review both exports before sharing. 正式检索会向外部索引发送检索词；云端模型可能接收问题和摘要并产生费用。两种导出都可能包含检索式、旧稿、评审意见和模型记录。

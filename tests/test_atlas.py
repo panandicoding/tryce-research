@@ -248,6 +248,9 @@ class AtlasTest(unittest.TestCase):
             self.assertEqual(failed['stage'],1)
             self.assertEqual(failed['coverage']['rows'][0]['status'],'no_match')
             self.assertIn('不表示不存在相关研究',atlas.markdown(failed))
+            md=self.call('/api/runs/'+i+'/md').decode()
+            self.assertIn('尚未保存报告，无法判断是否有主张通过证据检查。',md)
+            self.assertNotIn('暂无通过证据检查的主张。',md)
         with patch('atlas.sources',return_value=(atlas.demo_sources(),[],1)):
             self.call('/api/runs/'+i+'/resume',{})
             self.assertEqual(self.wait(i,'complete')['stage'],6)
@@ -318,6 +321,26 @@ class AtlasTest(unittest.TestCase):
         self.assertEqual(m.call_count,len(responses))
         return st
 
+    def test_live_token_names_only_in_claim_text(self):
+        def packet(prefix):
+            x = self._packet(prefix + ' <mask> <unk> <em>word</em> <MASK> <pad x>')
+            c = x['claims'][0]
+            c['caveat'] = 'Only <pad> and <eos>'
+            c['evidence'][0]['quote'] += '<mask>'
+            x['limitations'] = ['Other <pad>']
+            return x
+        self.assertEqual(atlas.validated(packet('A'), atlas.demo_sources())['claims'][0]['statement'], 'A word')
+        st = self._run_fixture([(packet('A'),{}),({'issues':['Revisit']},{}),(packet('B'),{})])
+        saved = self.call('/api/runs/'+st['id']+'/json')
+        self.assertEqual(len(saved['provenance']['versions']), 2)
+        for prefix, version in zip('AB', saved['provenance']['versions']):
+            report = version['report']
+            c = report['claims'][0]
+            self.assertEqual(c['statement'], prefix + ' <mask> <unk> word')
+            self.assertEqual(c['caveat'], 'Only <pad> and <eos>')
+            self.assertEqual(c['evidence'], self._packet()['claims'][0]['evidence'])
+            self.assertEqual(report['limitations'], ['Other'])
+
     def test_saved_claims_link_their_own_sources(self):
         st=self._run_fixture([(self._packet(),{}),({'issues':['检查证据范围']},{}),
                               (self._packet('新主张','S2'),{})])
@@ -371,6 +394,22 @@ class AtlasTest(unittest.TestCase):
         self.assertEqual(md.count(escaped+' · [来源页 S1](<https://example.org/article>)'),2)
         self.assertEqual(self.call(path+'/json'),st)
         self.assertIn('摘要片段：'+quote,atlas.markdown(st|{'mode':'demo'}))
+
+    def test_claim_line_separates_uncertain_refs_from_matching_passages(self):
+        valid = self._packet('甲', 'S1')['claims'][0]
+        missing = self._packet('乙', 'S2')['claims'][0]
+        mixed = dict(statement='丙', evidence=valid['evidence'] + missing['evidence'])
+        packet = dict(claims=[valid, missing, mixed])
+        st = self._run_fixture([(packet, {}), (dict(issues=[]), {})])
+        st['sources'][1]['abstract'] = ''
+        self.a.save(st)
+        path = '/api/runs/' + st['id']
+        md = self.call(path + '/md').decode()
+        self.assertIn('- 甲 [S1]\n', md)
+        self.assertIn('- 乙（引文待核对）\n', md)
+        self.assertIn('- 丙 [S1]（另有引文待核对）\n', md)
+        self.assertIn('[S2] 引文待核对：缺少摘要', md)
+        self.assertEqual(self.call(path + '/json'), st)
 
     def test_recipient_rechecks_saved_quotes_in_live_markdown(self):
         st=self._run_fixture([(self._packet(),{}),({'issues':['检查范围']},{}),
@@ -576,6 +615,22 @@ class AtlasTest(unittest.TestCase):
         self.assertEqual(x['claims'],[]);self.assertEqual(x['dropped_claims'],2)
 
 class CoverageTest(unittest.TestCase):
+    def test_live_gap_queries_keep_special_tokens_in_coverage_and_trace(self):
+        queries = ["BERT <mask> token", "BERT <unk> token"]
+        papers = [dict(id="S1", title="Index", url="", abstract="", queries=queries[:1])]
+        state = dict(mode="live", status="complete", question="BERT", sources=papers,
+                     selected=["S1"], plan={"queries": queries},
+                     coverage=atlas.query_coverage(queries, papers, ["S1"]))
+        saved = deepcopy(state)
+        md = atlas.markdown(state)
+        self.assertEqual(state, saved)
+        self.assertIn("Q1 · ` BERT <mask> token `：已选仅有题录", md)
+        self.assertIn("Q2 · ` BERT <unk> token `：本次保留结果无匹配", md)
+        self.assertIn("检索式：` BERT <mask> token `；` BERT <unk> token `", md)
+        for mode in ("case", "demo"):
+            self.assertIn("Q1 · BERT <mask> token：", str(atlas.coverage_markdown(dict(state, mode=mode))))
+
+
     def test_live_markdown_distinguishes_empty_results_from_retrieval_failures(self):
         queries = ["q-a", "q-b"]
         notice = "本次运行曾有检索请求失败。告警未标明对应的检索式，不能据此认定检索已完整执行。"
@@ -644,6 +699,29 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(missing["rows"][0]["status"],"unknown")
         self.assertEqual(atlas.query_coverage([],[],[])["status"],"unavailable")
         self.assertEqual(atlas.query_coverage(["Q1"],[],[])["rows"][0]["status"],"no_match")
+
+    def test_source_title_collision_never_bridges_dois(self):
+        def hit(doi,abstract,title='Same title'):
+            return dict(title=title,doi=doi,abstract=abstract,origin='Crossref')
+        def records(q,n):
+            if q=='first':return [hit('', 'ambiguous'),hit('10.1/a','')]
+            return [hit('10.1/b','rival'),hit('10.1/a','correct','Other wording')]
+        with patch.dict(os.environ,{"OPENALEX_API_KEY":""}), \
+                patch("atlas.crossref",side_effect=records),patch("atlas.arxiv",return_value=[]):
+            papers,warnings,calls=atlas.sources(["first","second"])
+        self.assertEqual((warnings,calls),([],4))
+        self.assertEqual([(p['doi'],p['abstract'],p['queries']) for p in papers],
+                         [('10.1/a','correct',['first','second']),('','ambiguous',['first']),
+                          ('10.1/b','rival',['second'])])
+
+    def test_source_unique_title_retains_later_doi(self):
+        paper=atlas.demo_sources()[0]
+        with patch.dict(os.environ,{"OPENALEX_API_KEY":""}), \
+                patch("atlas.crossref",return_value=[paper | dict(doi='',abstract='')]), \
+                patch("atlas.arxiv",return_value=[paper | dict(doi='10.1/a',abstract='text')]):
+            papers,warnings,calls=atlas.sources(["first"])
+        self.assertEqual((warnings,calls),([],2))
+        self.assertEqual([(p['doi'],p['abstract']) for p in papers],[('10.1/a','text')])
 
     def test_duplicate_index_hits_preserve_each_query_once(self):
         paper=atlas.demo_sources()[0] | {"doi":"10.1/mock"}

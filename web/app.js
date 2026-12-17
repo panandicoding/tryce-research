@@ -65,6 +65,7 @@ function coverageProjection(record,selected) {
   });
   return {...original,rows};
 }
+let copiedRoutes = {};
 function selectionMode() {
   const live = $('#mode').value === 'live';
   $('#routes').hidden = !live;
@@ -72,7 +73,9 @@ function selectionMode() {
     $('#privacy').textContent = '演示只展示固定示例，不会回答你输入的问题。合成材料不可引用。';
   } else {
     const gate = $('#gate').checked;
-    $('#privacy').textContent = '问题或检索式将发送至学术索引。所选模型可能接收问题和摘要。' +
+    const missing = Object.keys(roles).filter(k=>copiedRoutes[k] && !$('#model-'+k)?.value);
+    const notice = missing.length ? missing.map(k=>roles[k]).join('、')+'未沿用，当前为内置方式。启动前请核对。' : '';
+    $('#privacy').textContent = notice + '问题或检索式将发送至学术索引。所选模型可能接收问题和摘要。' +
       (gate ? '确认来源后才会发送摘要。' : '当前将自动纳入来源并继续综合。') +
       (!$('#model-write')?.value ? '未选择综合模型，仅输出原文摘录。' : '');
   }
@@ -236,6 +239,9 @@ function paint(preserveHistoryFocus=true) {
     ops.append(stop);
   }
   if(!retry && ['failed','stopped','interrupted'].includes(state)) {
+    if(run.mode==='live' && run.gate && run.stage===2 && state==='stopped') {
+      ops.append(el('p','','来源尚未确认。页面和导出文件显示的是服务器保存的预选项，不含停止前的临时勾选。恢复后可重新筛选。'));
+    }
     ops.append(button('从检查点恢复',()=>change('resume'),'secondary'));
   }
   const files=exportInfo(run.mode,state);
@@ -353,10 +359,12 @@ function coveragePanel() {
 function visibleSources() {
   const query = $('#search').value.trim().toLowerCase();
   const filter = $('#filter').value;
+  const citation = /^\[(s[1-9][0-9]*)\]$/.exec(query);
   return run.sources.filter(s => {
     if(filter === 'selected' && !choice.has(s.id)) return false;
     if(filter === 'abstract' && !s.abstract) return false;
     if(filter === 'metadata' && s.abstract) return false;
+    if(citation) return s.id.toLowerCase()===citation[1];
     return [s.id,s.title,s.authors,s.abstract,s.doi,s.origin,s.year,s.venue].join(' ').toLowerCase().includes(query);
   });
 }
@@ -401,10 +409,19 @@ function original(s) {
   return a;
 }
 function metadata(s) { return [s.authors,s.venue,s.year,s.doi].filter(Boolean).join(' · '); }
+// Metadata is visible beside the controls, but absent from their accessible names.
+// Check the full run so filtering never changes the identity of a focused control.
+function identifySource(node,s,label) {
+  if(run.mode==='live' && s.doi && run.sources.some(other=>
+      other.title===s.title && other.doi && other.doi!==s.doi)) {
+    node.setAttribute('aria-label',label+' DOI '+s.doi);
+  }
+}
 function showSource(s,quote='',claim=null) {
   const body = $('#sourceBody');
   const title = el('h2','',s.title);
   title.id = 'detailTitle';
+  identifySource(title,s,s.title);
   body.replaceChildren(el('div','eyebrow',s.id+' / '+s.origin),title,el('div','meta',metadata(s)));
   if(run.mode === 'case') {
     const license=el('a','text','CC BY 4.0 ↗');
@@ -449,6 +466,9 @@ function showSource(s,quote='',claim=null) {
   }
   if(mark && (!claim || mark.getBoundingClientRect().height<abstract.clientHeight)) {
     mark.scrollIntoView({block:'nearest'});
+  } else if(mark) {
+    // A tall match is already aligned inside the abstract. Reveal that viewport, not its end.
+    abstract.scrollIntoView({block:'nearest'});
   }
 }
 function sourceCard(s) {
@@ -459,6 +479,7 @@ function sourceCard(s) {
     const ck = el('input');
     ck.type='checkbox';
     ck.id = 'source-'+s.id;
+    identifySource(ck,s,s.title);
     ck.checked = choice.has(s.id);
     const label = el('label','',s.title);
     label.htmlFor = ck.id;
@@ -487,7 +508,9 @@ function sourceCard(s) {
   const flags = run.mode==='case'?[s.origin]:[s.origin,s.kind!=='demo' && s.kind,s.abstract?'含摘要':'仅元数据'].filter(Boolean);
   const tags = append(el('div','tags'),...flags.map(v=>el('span','tag',v)));
   if(!editable && run.stage>=3 && choice.has(s.id)) tags.append(el('span','chip','已纳入'));
-  const actions = append(el('div','actions'),button(s.abstract?'查看摘要':'查看详情',()=>showSource(s)));
+  const detail = button(s.abstract?'查看摘要':'查看详情',()=>showSource(s));
+  identifySource(detail,s,detail.textContent);
+  const actions = append(el('div','actions'),detail);
   const link = original(s);
   if(link) actions.append(link);
   card.append(append(el('div','source-foot'),tags,actions));
@@ -801,19 +824,21 @@ function closeNav() {
   $('#navigation').classList.remove('open');
   $('#menuToggle').setAttribute('aria-expanded','false');
 }
-// Rebuilding an unchanged draft detaches the citation that opened the dialog.
+// Rebuilding unchanged evidence or a draft detaches the source dialog opener.
 // Keep the original DOM through idle review polls; changed data always wins.
 function keepDraftView(current,next,view,go) {
-  return !go && view==='report' && current?.mode==='live' &&
-    current.status==='running' && !!current.report &&
+  return !go && current?.mode==='live' && current.status==='running' &&
+    ((view==='report' && !!current.report) || (view==='evidence' && !!current.sources?.length)) &&
     JSON.stringify(current)===JSON.stringify(next);
 }
-async function load(id,go=false) {
+async function load(id,go=false,reconcileSelection=false) {
   if(go) { epoch++; clearTimeout(timer); closeNav(); }
   const seq = epoch;
   try {
     const next = await api('runs/'+id);
     if(seq!==epoch) return;
+    // Keep focus and the local draft when confirmation never reached the server.
+    if(reconcileSelection && next.status==='paused' && JSON.stringify(next)===JSON.stringify(run)) return;
     if(keepDraftView(run,next,tab,go)) {
       timer=setTimeout(()=>load(id),1150);
       return;
@@ -845,7 +870,15 @@ async function change(action,d={}) {
   } catch(e) {
     // A failed response is never a reason to POST twice. Re-read the saved
     // state in case a concurrent tab or an interrupted response advanced it.
-    if(d.retry_review && seq===epoch) await load(id);
+    if(action==='continue') {
+      if(seq!==epoch || run?.id!==id) return;
+      await load(id,false,true);
+      if(seq!==epoch || run?.id!==id) return;
+      if(run.status!=='paused') {
+        error('已重新读取任务状态，请以服务器保存的来源为准。');
+        return;
+      }
+    } else if(d.retry_review && seq===epoch) await load(id);
     error(e);
   }
   finally { mutation=false; }
@@ -856,6 +889,7 @@ function compose(previous) {
   epoch++;
   closeNav();
   run=null; tab='evidence';
+  copiedRoutes = previous?.mode==='live' ? {...previous.models} : {};
   $('#question').value = previous?.question || '';
   $('#mode').value = previous?.mode || 'demo';
   $('#gate').checked = previous?.gate ?? true;

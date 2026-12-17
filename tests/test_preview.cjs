@@ -9,6 +9,17 @@ assert.match(html,/id="retryDialog"/);
 const {rememberSelection,selectionFor}=vm.runInNewContext(
   script.slice(script.indexOf('const selectionDrafts ='),script.indexOf('function updateSelection()'))+
   '\n({rememberSelection,selectionFor})',{});
+const byCitation=vm.runInNewContext(
+  script.slice(script.indexOf('function visibleSources('),script.indexOf('const selectionDrafts ='))+
+  '\nvisibleSources',{run:{sources:[{id:'S1',abstract:'x'},{id:'S10',title:'Work [S1]'}]},
+    choice:new Set(['S1']),$:id=>({value:id==='#search'?searchText:filterMode})});
+let searchText=' [s1] ',filterMode='all';
+const matches=()=>Array.from(byCitation(),s=>s.id).join(',');
+assert.equal(matches(),'S1');
+searchText='[S10]';filterMode='selected';assert.equal(matches(),'');
+filterMode='metadata';assert.equal(matches(),'S10');
+filterMode='all';searchText='S1';assert.equal(matches(),'S1,S10');
+searchText='work [s1]';assert.equal(matches(),'S10');
 const gate={id:'a',status:'paused',selected:['S1','S2'],sources:[{id:'S1'},{id:'S2'}],events:[],updated:'t'};
 const picks=g=>Array.from(selectionFor(g)).join(',');
 rememberSelection(gate,new Set());
@@ -31,7 +42,14 @@ assert.equal(keepDraftView(reading,JSON.parse(JSON.stringify(reading)),'report',
 for(const change of [{id:'b'},{status:'complete'},{report:{claims:[]}},{sources:[]},{warnings:['new']}])
   assert.equal(keepDraftView(reading,{...reading,...change},'report',false),false);
 assert.equal(keepDraftView(reading,reading,'report',true),false);
-assert.equal(keepDraftView(reading,reading,'evidence',false),false);
+const browsing={...reading,report:null};
+assert.equal(keepDraftView(browsing,JSON.parse(JSON.stringify(browsing)),'evidence',false),true);
+for(const change of [{id:'b'},{status:'complete'},{sources:[]},{coverage:{rows:[]}},{report:reading.report}])
+  assert.equal(keepDraftView(browsing,{...browsing,...change},'evidence',false),false);
+assert.equal(keepDraftView(browsing,browsing,'evidence',true),false);
+assert.equal(keepDraftView(browsing,browsing,'report',false),false);
+assert.equal(keepDraftView(browsing,browsing,'review',false),false);
+assert.equal(keepDraftView(browsing,browsing,'audit',false),false);
 assert.equal(keepDraftView(null,reading,'report',false),false);
 const exportInfo=vm.runInNewContext(
   script.slice(script.indexOf('function exportInfo('),script.indexOf('function paint('))+
@@ -206,3 +224,41 @@ caseRunner.then(({p,denied,done,gap,md,json})=>{
  }
  console.log('Offline paper case: source gate, gap, editorial revisions and matching exports OK');
 }).catch(e=>{console.error(e);process.exitCode=1});
+
+// A lost confirmation response and a concurrent confirmation are ambiguous.
+// Re-read once, without re-posting, overwriting a paused draft or interrupting navigation.
+(async()=>{
+ for(const scenario of ['complete','paused','leaveBeforeRead','leaveDuringRead','readFailed']){
+   const calls=[],messages=[],paints=[];
+   const ctx={
+     run:gate,choice:new Set(['S2']),epoch:1,mutation:false,tab:'evidence',
+     error:e=>messages.push(e.message||e),paint:()=>paints.push(ctx.tab),
+     reviewRecovery:()=>false,keepDraftView:()=>false,refreshHistory:async()=>{},
+     api:async(path,data)=>{
+       calls.push(path);
+       if(data){
+         if(scenario==='leaveBeforeRead') ctx.epoch++;
+         throw Error('confirmation unavailable');
+       }
+       if(scenario==='leaveDuringRead') ctx.epoch++;
+       if(scenario==='readFailed') throw Error('read unavailable');
+       return scenario==='paused'?{...gate}:{...gate,status:'complete',selected:['S1']};
+     }
+   };
+   await vm.runInNewContext(
+     script.slice(script.indexOf('const selectionDrafts ='),script.indexOf('function updateSelection()'))+
+     script.slice(script.indexOf('async function load('),script.indexOf('function updateCount('))+
+     "\nrememberSelection(run,choice); change('continue',{selected:[...choice]})",ctx);
+   assert.deepEqual(calls,scenario==='leaveBeforeRead'?['runs/a/continue']:['runs/a/continue','runs/a']);
+   assert.equal(ctx.mutation,false);
+   assert.deepEqual([...ctx.choice],scenario==='complete'?['S1']:['S2']);
+   if(scenario==='paused') assert.deepEqual(paints,[]);
+   if(scenario.startsWith('leave')){
+     assert.deepEqual(messages,[]);
+     assert.deepEqual(paints,[]);
+   } else if(scenario==='complete'){
+     assert.deepEqual(paints,['report']);
+     assert.match(messages[0],/服务器保存/);
+   } else assert.equal(messages.at(-1),'confirmation unavailable');
+ }
+})().catch(e=>{console.error(e);process.exitCode=1});

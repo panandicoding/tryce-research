@@ -131,12 +131,16 @@ class ReviewerRecovery(unittest.TestCase):
         self.assertTrue(md.startswith("# Fixture recovery\n\n**未完成报告 · 已中断**"))
         self.assertLess(md.index("仅供核对进度"),md.index("## 研究主张与引文"))
         self.assertLess(md.index("## 研究主张与引文"),md.index("original [S1]"))
+        self.assertIn("- 最新保存稿（未完成）：v1",md)
+        self.assertNotIn("- 当前报告：",md)
         self.assertEqual(self.api(self.runpath+"/json"),before)
         self.api(self.runpath+"/resume",{"retry_review":"C3"})
         after=self.wait("complete")
         final=self.api(self.runpath+"/md")
         self.assertTrue(final.startswith("# Fixture recovery\n\n**证据范围："))
         self.assertNotIn("未完成报告",final)
+        self.assertIn("- 当前报告：v2",final)
+        self.assertNotIn("最新保存稿（未完成）",final)
         self.assertIn("edited [S1]",final)
         self.assertEqual(self.api(self.runpath+"/json"),after)
 
@@ -280,6 +284,16 @@ class ReviewerRecovery(unittest.TestCase):
         self.assertEqual(result["provenance"]["current"],"v1")
         self.assertEqual(result["provenance"]["revision"]["status"],"skipped")
         self.assertIn("达到上限",result["warnings"][-1])
+        notice="已保存评审；模型调用次数达到上限，未请求修订，保留初稿。"
+        md=self.api(self.runpath+"/md")
+        self.assertEqual(md.count(notice),1)
+        self.assertLess(md.index("## 反方审查"),md.index(notice))
+        self.assertLess(md.index(notice),md.index("Review survives the budget limit."))
+        self.assertEqual(result,self.api(self.runpath+"/json"))
+        for change in ({"warnings":[]},{"warnings":[notice+"?"]},{"review":["different"]},
+                       {"usage":result["usage"][:-1]},{"status":"stopped"},
+                       {"provenance":result["provenance"]|{"revision":None}}):
+            self.assertNotIn(notice,atlas.markdown(result|change))
         self.assertEqual(len(self.calls),4)
 
     def test_crash_during_review_and_after_review_commit(self):
