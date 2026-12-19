@@ -205,12 +205,164 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(p["experiments"][0]["synthetic"])
         self.assertIn("2.5 ± 0",p["sections"][4]["zh"])
         self.assertNotIn("987654",p["sections"][4]["en"])
+        messages=[e["text"] for e in a["events"]]
+        self.assertTrue(any("保留初稿 · 结果" in m for m in messages))
+        self.assertNotIn("对照精修 · 结果",messages)
         self.assertIn("Simulation study",p["sections"][4]["en"])
         self.assertEqual(len(p["sections"][2]["history"]),2)
         self.assertEqual(len([x for x in requests if "incumbent" in x][-1]["history"]),2)
 
 
+    @unittest.skipUnless(compute.executors()["cpu"]["ready"],"Requires WASI")
+    def test_simulation_frozen_confirmation_and_archive(self):
+        self.app.providers["writer"]=dict(model="model",ready=True)
+        contexts=[]
+        def inference(profile,prompt,data):
+            if "one English academic" in prompt:
+                answer=dict(query="controlled scoring",focus="control")
+            elif "falsifiable" in prompt:
+                answer=dict(title="Test",hypothesis="smaller",alternative="larger",plan="protocol",
+                            metric="loss",gap="gap",sources=["S1"])
+            elif "Design an executable" in prompt:
+                answer=dict(name="Test",method="control",data="generated",kind="simulation",baseline="1x",
+                            change="2x",criterion="lower",metric="loss",direction="min")
+            elif "complete runnable Python" in prompt:
+                code="def predict(x):\n    return x * "+("1" if data["round"]==1 else "0.5")
+                if data["round"]==1:
+                    code+="\n\ndef evaluate(seed,data,device):\n    return [predict(seed+j) for j in range(10)]"
+                answer=dict(reason="modify",code=code)
+            elif "Edit the two" in prompt:
+                answer=dict(zh=data["zh"],en=data["en"])
+            else:
+                contexts.append(data)
+                answer=dict(titleEn="A simulation",zh="模拟 [S1]",en="Simulation [S1]")
+            return answer,{}
+        self.app.ask=inference
+        self.start(FULL|dict(rounds=2,fresh=True))
+        p=self.settled("complete")
+        a=p["agent"]
+        v=a["verification"]
+        self.assertEqual(v["summary"]["n"],100)
+        self.assertEqual(v["summary"]["interval"],[50,50])
+        self.assertEqual(v["seeds"],list(range(100,110)))
+        self.assertEqual(contexts[0]["confirmation"]["wins"],100)
+        self.assertEqual([e["rows"] for e in p["experiments"]],[6,200])
+        self.assertEqual(a["titleEn"],"A simulation")
+        self.assertIn("[E2] [F2]",p["sections"][4]["zh"])
+        with zipfile.ZipFile(io.BytesIO(self.call("projects/"+self.job+"/zip"))) as z:
+            self.assertEqual(len(z.read("agent/verification.csv").splitlines()),101)
+            self.assertEqual(len(z.read("agent/development.csv").splitlines()),61)
+            self.assertIn(b"def predict",z.read("agent/verify.py"))
+            self.assertIn(b"A simulation",z.read("both.md"))
+
+
 class ExecutionTests(unittest.TestCase):
+    def test_results_include_rejected_round_in_both_languages(self):
+        trials=[dict(round=i,mean=value,sd=0.25) for i,value in enumerate([5,3,4],1)]
+        result=methods.results_block(dict(plan=dict(metric="RMSE",direction="min"),best=2,
+                                          experiment="E1",figure="F1",trials=trials))
+        for text in result.values():
+            for i,value in enumerate([5,3,4],1):
+                self.assertIn(f"R{i} ({value} ± 0.25)",text)
+            self.assertIn("[E1] [F1]",text)
+        self.assertIn("selected R2",result["en"])
+
+    def test_recovery_retains_original_wall_time(self):
+        import research_agent
+        before=time.monotonic()
+        self.assertGreaterEqual(research_agent.elapsed(dict(remote=dict(time=time.time()-90)),before),90)
+        self.assertLess(research_agent.elapsed(dict(remote=None),before),10)
+
+    def test_busy_backoff_only_for_explicit_capacity_errors(self):
+        with self.assertRaises(compute.KaggleBusy):
+            compute.check_push(0,"Kernel push error: Maximum batch GPU session count of 2 reached.","test/job")
+        from unittest.mock import Mock
+        event=Mock()
+        event.wait.return_value=False
+        records=[]
+        with patch.object(compute,"sessions_busy",side_effect=[True,False]), \
+                patch.object(compute,"_kaggle_once",side_effect=[compute.KaggleBusy(),"result"]) as push:
+            output=compute.kaggle(dict(owner="test"),"code",event,45,None,records.append)
+            self.assertEqual(output,"result")
+            self.assertEqual(push.call_count,2)
+            self.assertEqual(records[0]["state"],"capacity")
+            self.assertEqual(event.wait.call_count,2)
+            self.assertTrue(records[1]["checking"])
+        event.wait.return_value=True
+        with patch.object(compute,"_kaggle_once") as push,self.assertRaises(compute.Cancelled):
+            compute.kaggle(dict(owner="test"),"code",event,45,records[0],records.append)
+        push.assert_not_called()
+        with patch.object(compute,"_kaggle_once",side_effect=ValueError("unconfirmed")) as push:
+            with self.assertRaisesRegex(ValueError,"unconfirmed"):
+                compute.kaggle(dict(owner="test"),"code",event,45,None,records.append)
+            self.assertEqual(push.call_count,1)
+
+    def test_busy_preflight_checks_only_own_status_without_submitting(self):
+        listing="ref,title,author,lastRunTime,totalVotes\nother/a,a\nexample/b,b\nexample/c,c"
+        with patch.object(compute,"command",side_effect=[(0,listing),(0,"KernelWorkerStatus.QUEUED"),(0,"KernelWorkerStatus.RUNNING")]) as cmd:
+            self.assertTrue(compute.sessions_busy("example",threading.Event()))
+            self.assertEqual([c.args[0][2] for c in cmd.call_args_list],["list","status","status"])
+            self.assertNotIn("other/a",str(cmd.call_args_list))
+        with patch.object(compute,"command",side_effect=[(0,listing),(0,"KernelWorkerStatus.COMPLETE"),(0,"KernelWorkerStatus.RUNNING")]):
+            self.assertFalse(compute.sessions_busy("example",threading.Event()))
+        with self.assertRaisesRegex(ValueError,"429"):
+            compute.check_push(1,"HTTP 429","example/job")
+
+    def test_kaggle_zero_exit_can_be_a_rejection(self):
+        with self.assertRaises(compute.KaggleFailure):
+            compute.check_push(0,"Kernel push error: concurrency limit","example/job")
+        with self.assertRaisesRegex(ValueError,"状态不确定"):
+            compute.check_push(0,"Kernel version 1 successfully pushed. example/different","example/job")
+        compute.check_push(0,"Kernel version 1 successfully pushed. https://www.kaggle.com/code/example/job","example/job")
+
+    def test_recheck_requires_both_indicators(self):
+        listing="ref,title,author,lastRunTime,totalVotes\nexample/prior,prior,name,now,0"
+        with patch.object(compute,"command",side_effect=[(1,"HTTP 404"),(0,listing)]):
+            compute.verify_missing("example/job",threading.Event())
+        for responses in ([(1,"HTTP 403")],[(0,"running")],[(1,"HTTP 404"),(0,listing+"\nexample/job,b,c,d,e")]):
+            with patch.object(compute,"command",side_effect=responses),self.assertRaises(ValueError):
+                compute.verify_missing("example/job",threading.Event())
+
+    def test_hidden_session_requires_prior_job_in_both_lists(self):
+        listing="ref,title,author,lastRunTime,totalVotes\nexample/prior,prior,name,now,0"
+        for created in (listing+"\nexample/job,other,name,now,0",listing.replace("prior","else")):
+            with patch.object(compute,"command",side_effect=[(1,"kernel not visible"),(0,listing),(0,created)]):
+                with self.assertRaises(ValueError):
+                    compute.verify_missing("example/job",threading.Event(),"example/prior")
+        with patch.object(compute,"command",side_effect=[(1,"kernel not visible"),(0,listing),(0,listing)]):
+            compute.verify_missing("example/job",threading.Event(),"example/prior")
+
+    def test_kaggle_cli_real_status_format_on_resume(self):
+        queued=[]
+        def command(args,*extra,**kwargs):
+            if args[2]=="status":
+                return 0,'example/test has status "KernelWorkerStatus.QUEUED"'
+            raise AssertionError("Do not resubmit a pending job")
+        item=dict(id="example/test",hash=compute.hashlib.sha256(b"code").hexdigest())
+        class Stopped:
+            def wait(self,timeout):
+                return True
+        with patch.object(compute,"command",command),self.assertRaises(compute.Cancelled):
+            compute.kaggle(dict(owner="example"),"code",Stopped(),60,item,queued.append)
+        self.assertEqual(queued[0]["state"],"queued")
+        self.assertEqual(queued[0]["hash"],item["hash"])
+
+    def test_confirmation_rejects_misalignment(self):
+        left=[[1.,2.]]*10
+        right=[[2.,1.]]*10
+        good=dict(paired=[left,right],seeds=list(compute.CHECK_SEEDS))
+        result=compute.validate(good)
+        stats=methods.paired_summary(result,"max")
+        self.assertEqual(stats["relative"],25.)
+        self.assertEqual(stats["wins"],10)
+        for x in (good|dict(seeds=list(compute.SEEDS)),good|dict(paired=[left,[[1]]*10]),
+                  good|dict(paired=[left,right[:9]]),dict(scores=[1,2,3],observations=[[1]]*3)):
+            with self.assertRaises(compute.TrialError):
+                compute.validate(x)
+        empty=methods.paired_summary(dict(paired=[[[0,0]],[[1,1]]]),"min")
+        self.assertNotIn("relative",empty)
+
+
     def test_frozen_evaluator(self):
         full,ev=methods.study_program(PREDICT+"1\n\n"+SCORER)
         changed,_=methods.study_program(PREDICT+"2",ev)
@@ -218,6 +370,20 @@ class ExecutionTests(unittest.TestCase):
         for code in (full.replace("np.mean","np.sum"),"print('x')\n"+full,"def f(:"):
             with self.assertRaises(ValueError):
                 methods.study_program(code,ev)
+
+    def test_archive_keeps_only_matching_remote_source(self):
+        import workspace
+        from types import SimpleNamespace
+        p=workspace.project(dict(question="sample"))
+        code=PREDICT+"1\n\n"+SCORER
+        src=compute.program(code,[],True,True)
+        t=dict(round=1,code=code,scores=[1,2,3],remote=dict(hash=compute.hashlib.sha256(src.encode()).hexdigest()))
+        p["agent"]=dict(kind="kaggle",data=[],trials=[t])
+        with zipfile.ZipFile(io.BytesIO(workspace.bundle(p,SimpleNamespace()))) as z:
+            self.assertEqual(z.read("agent/kaggle/R1.py"),src.encode())
+        t["remote"]["hash"]="mismatch"
+        with zipfile.ZipFile(io.BytesIO(workspace.bundle(p,SimpleNamespace()))) as z:
+            self.assertNotIn("agent/kaggle/R1.py",z.namelist())
 
     def test_invalid_results(self):
         for scores in ([],[True,1,2],[1,2,float("inf")],[0,0,"x"],[0]*4):
@@ -247,7 +413,7 @@ class ExecutionTests(unittest.TestCase):
                 self.assertEqual(meta["id"],saved[0]["id"])
                 return 1,""
             if args[2]=="status":
-                return 0,"KernelWorkerStatus.COMPLETE"
+                return 0,'example/run has status "KernelWorkerStatus.COMPLETE"'
             if args[2]=="output":
                 (Path(args[5])/"tryce-result.json").write_text('{"scores":[1,2,3],"device":"T4"}')
                 return 0,""

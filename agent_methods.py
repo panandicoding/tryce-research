@@ -1,5 +1,7 @@
 """Data and experiment contracts for Auto Research, including the model-free benchmark."""
 import ast
+import math
+import random
 import hashlib
 import inspect
 import re
@@ -81,7 +83,7 @@ def evidence(p):
 def method(p):
     a=p["agent"]
     return dict(topic=p["question"],focus=a.get("focus",""),gap=a.get("gap",""),instructions=a["notes"][-5:],idea=find(p["protocols"],a["protocol"])["idea"] if a.get("protocol") else (find(p["ideas"],p["active"]) if p["active"] else {}),
-                protocol=a.get("plan",{}), data_kind=a["dataKind"],
+                protocol=(a.get("plan",{})|{"data":a["dataNote"]} if a.get("dataNote") else a.get("plan",{})), data_kind=a["dataKind"],
                 # The model sees the schema, never private CSV rows.
                 columns=a.get("columns",[]),papers=evidence(p))
 
@@ -120,8 +122,11 @@ def model_code_spec(a):
     return (interface+
         "Return JSON strings code (complete runnable Python) and reason (Chinese). "
         "All imports and helpers INSIDE functions. No decorators, default arguments or top-level statements. "
-        "The evaluate function returns ONE finite numeric metric. "
-        "Called independently for 3 fixed seeds; reset RNGs inside evaluate. "
+        "evaluate returns ONE finite numeric metric or for batched simulations a list of up to 16 per-draw "
+        "scores of equal length per seed, in stable paired order. The runner averages each list. "
+        "Called independently for seeds 17,29,53 during selection. Reset RNGs inside evaluate. "
+        "Each simulation seed MUST generate new independent data. Never just reshuffle fixed repetitions. "
+        "Do not implement a phase schedule inside evaluate. The same evaluator may be reused with fresh seeds. "
         "data is a list of dicts with keys id,title,abstract when data_kind is papers (some abstracts empty), "
         "a list of string-valued dicts with supplied column names if csv, or [] if simulation. "
         "Use ONLY the named data source. Simulations generate observations from seed. No internet, files, "
@@ -176,27 +181,106 @@ def benchmark_sections(p):
     ]
 
 
+def paired_summary(result, direction):
+    """Compare frozen methods on aligned draws. Resample pairs, never individual arms."""
+    base,selected=([v for batch in arm for v in batch] for arm in result["paired"])
+    n=len(base)
+    sign=1 if direction=="max" else -1
+    diff=[sign*(y-x) for x,y in zip(base,selected)]
+    out=dict(n=n,baseline=statistics.fmean(base),selected=statistics.fmean(selected),
+             baselineSD=statistics.stdev(base),selectedSD=statistics.stdev(selected),
+             meanGain=statistics.fmean(diff),wins=sum(d>0 for d in diff),ties=diff.count(0))
+    # Relative gains only have the intended interpretation for a positive baseline.
+    if all(v>0 for v in base):
+        rel=[100*(d/v) for d,v in zip(diff,base)]
+        if all(math.isfinite(x) and abs(x)<1e100 for x in rel):
+            out["relative"]=statistics.fmean(rel)
+            rng=random.Random(2026)
+            means=sorted(statistics.fmean(rng.choices(rel,k=n)) for _ in range(10000))
+            def percentile(p):
+                x=p*(len(means)-1)
+                lo=int(x)
+                return means[lo]+(x-lo)*(means[lo+1]-means[lo])
+            out["interval"]=[percentile(.025),percentile(.975)]
+    return out
+
+
+def verification_text(a):
+    v=a["verification"]
+    s=v["summary"]
+    n=s["n"]
+    r=v["round"]
+    metric=a["plan"]["metric"]
+    baseline=f'{s["baseline"]:.6g} ± {s["baselineSD"]:.6g}'
+    score=f'{s["selected"]:.6g} ± {s["selectedSD"]:.6g}'
+    zh=(f'在 {n} 对新模拟观测中，R1 与 R{r} 的 {metric} 均值 ± 样本标准差分别为 '
+        f'{baseline} 和 {score}。R{r} 在 {s["wins"]}/{n} 对中优于 R1。')
+    en=(f'On {n} fresh simulation pairs, mean {metric} ± sample SD was {baseline} for R1 '
+        f'and {score} for R{r}. R{r} improved on R1 in {s["wins"]}/{n} pairs.')
+    if "interval" in s:
+        lo,hi=s["interval"]
+        zh+=f'配对相对改善的均值为 {s["relative"]:.3f}%（95% 自助法区间 {lo:.3f}% 至 {hi:.3f}%）。'
+        en+=f' Mean paired relative improvement was {s["relative"]:.3f}% (95% bootstrap interval {lo:.3f}% to {hi:.3f}%).'
+    refs=f' [{v["experiment"]}] [{v["figure"]}]'
+    return dict(zh=zh+refs,en=en+refs)
+
+
+# Give each section a distinct job so the same abstract does not reappear in the introduction or discussion.
+SECTION_FOCUS = {
+    "P1": "Give the question, design, main outcome and scope in up to 160 English words. "
+          "Include the main numerical finding. Also supply a concise English title in field titleEn. "
+          "Do not add a separate simulation prefix.",
+    "P2": "Motivate the question, explain the mechanism and state the testable prediction. "
+          "Leave the literature survey, sample counts, protocol details and scores to later sections.",
+    "P3": "Compare the supplied studies by scope and methods. Cite their supplied abstract IDs in brackets, "
+          "e.g. [S1]. Identify the distinction relevant to our question. Do not recap our protocol or "
+          "assert a gap in all prior research based on these abstracts.",
+    "P4": "Describe the executed methods, comparison arms, splits, stopping rules and statistical analysis. "
+          "If a fresh confirmation was run, separate selection from confirmation. Use up to 450 English words.",
+    "P5": "The application supplies exact measurements and references. Provide only a short qualitative "
+          "interpretation without digits, references or IDs.",
+    "P6": "Interpret the pattern, consider an alternative explanation, and evaluate the hypothesis against "
+          "its decision rule. Distinguish evidence from conjecture. Avoid recapping methods or listing scores.",
+    "P7": "Explain the main limitations and propose a concrete next study. Clearly mark unrun controls as "
+          "future work. Avoid repeating the discussion or the abstract."
+}
+
+
 def draft_context(p):
     a=p["agent"]
+    v=a.get("verification")
+    verified={} if not v else dict(round=v["round"],**v["summary"],outer_seeds=v["seeds"],
+                  experiment=v["experiment"],figure=v["figure"],device=v["device"],
+                  bootstrap="10000 paired draws, RNG 2026, percentile 95% CI of mean paired relative improvement (%)" if "interval" in v["summary"] else None)
     return method(p)|dict(results=summarize(a["trials"]),seeds=SEEDS,experiment=a["experiment"],
-                          figure=a["figure"],terms=p["terms"],n=len(a["data"]), synthetic=a["dataKind"]=="simulation" or a["synthetic"])
+                          selected=a["best"],confirmation=verified,selection_sd="sample SD of the three group means",
+                          draws_per_seed=len(a["trials"][0].get("observations",[[None]])[0]),
+                          figure=a["figure"],terms=p["terms"],input_rows=len(a["data"]), synthetic=a["dataKind"]=="simulation" or a["synthetic"])
 
 
 def results_block(a):
-    first=a["trials"][0]
-    best=a["trials"][a["best"]-1]
-    label=f'R{best["round"]}'
-    base=f'{first["mean"]:.6g} ± {first["sd"]:.6g}'
-    score=f'{best["mean"]:.6g} ± {best["sd"]:.6g}'
+    label=f'R{a["best"]}'
+    values=[f'R{t["round"]} ({t["mean"]:.6g} ± {t["sd"]:.6g})' for t in a["trials"]]
     refs=f'[{a["experiment"]}] [{a["figure"]}]'
     metric=a["plan"]["metric"]
-    return dict(zh=f'在相同的 3 个种子上，{metric} 的均值 ± 样本标准差为基线 R1 的 {base} 和入选方案 {label} 的 {score}。{refs}',
-                en=f'Across the same 3 seeds, mean {metric} ± sample SD was {base} for baseline R1 and {score} for the selected configuration {label}. {refs}')
+    order="最低" if a["plan"]["direction"]=="min" else "最高"
+    target="lowest" if a["plan"]["direction"]=="min" else "highest"
+    block=dict(
+        zh=f'按 3 个开发种子的组均值计算，各轮 {metric} 均值 ± 样本标准差为{"、".join(values)}。{label} 的均值{order}，入选最终方案。{refs}',
+        en=f'Across 3 development seed groups, mean {metric} ± sample SD by round was {", ".join(values)}. '
+           f'We selected {label} for its {target} mean {metric}. {refs}')
+
+    if a.get("verification"):
+        extra=verification_text(a)
+        return {k:block[k]+"\n\n"+extra[k] for k in block}
+    return block
 
 
 def validate_text(p, item, original=None):
     a=p["agent"]
     valid={x["id"] for x in public_data(p) if x["abstract"]}|{a["experiment"],a["figure"]}
+    if a.get("verification"):
+        valid.update(a["verification"][k] for k in ("experiment","figure"))
     texts={k:field(item,k,28000) for k in ("zh","en")}
     for k,v in texts.items():
         if set(CITE.findall(v))-valid:

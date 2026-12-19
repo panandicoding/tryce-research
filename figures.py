@@ -69,11 +69,17 @@ def chart(exp, fig):
                 w = min(65, width*.74/k)
                 xx += w*(j-(k-1)/2)
                 out.append(f'<rect x="{xx-w*.43:g}" y="{min(yy,y(0)):g}" width="{w*.86:g}" height="{abs(yy-y(0)):g}" fill="{color}" rx="1.5"/>')
+            if not bars:
+                out.append(f'<circle cx="{xx:g}" cy="{yy:g}" r="4.4" stroke="{color}" stroke-width="2.6" fill="white"/>')
+            # Small uncertainty intervals must stay visible over the point marker.
             if sd and fig["errors"]:
                 a, b = y(m+sd), y(m-sd)
                 for u,v,r,s in [(xx,a,xx,b),(xx-4,a,xx+4,a),(xx-4,b,xx+4,b)]:
                     out.append(line(u,v,r,s,"#263e48",'stroke-width="1.5"'))
-            if not bars:
-                out.append(f'<circle cx="{xx:g}" cy="{yy:g}" r="4.4" stroke="{color}" stroke-width="2.6" fill="white"/>')
+            if k==1 and n<=3 and sd is not None and fig["errors"]:
+                summary=f"{m:.4g} ± {sd:.3g}"
+                anchor="middle" if bars or n==1 else "start" if i==0 else "end" if i==n-1 else "middle"
+                out.append(f'<text x="{xx:g}" y="{y(m+sd)-12:g}" text-anchor="{anchor}" font-weight="600" '
+                           f'fill="#263e48" stroke="white" stroke-width="3" paint-order="stroke">{summary}</text>')
             out.append("</g>")
     return "".join(out)+"</svg>"

@@ -15,8 +15,14 @@ SURVEY_EN = (*EN[:2], "Eligibility criteria", "Study comparison", "Thematic synt
 def blocks(p, lang):
     if lang not in ("both","zh","en"):
         raise ValueError("请选择稿件语言。")
-    yield "title", p["title"]
-    if p["demo"] or any(e["synthetic"] for e in p["experiments"]):
+    title_en=p.get("agent",{}).get("titleEn")
+    yield "title", title_en if lang=="en" and title_en else p["title"]
+    if lang=="both" and title_en:
+        yield "subtitle", title_en
+    if p.get("agent",{}).get("dataKind")=="simulation":
+        note={"zh":"模拟研究，结论限于所设数据生成条件。","en":"Simulation study. Findings apply to the specified data-generating process."}
+        yield "note", " ".join(note.values()) if lang=="both" else note[lang]
+    elif p["demo"] or any(e["synthetic"] for e in p["experiments"]):
         yield "note", "含合成示例，不可作实证引用。 / Includes synthetic examples."
     english = SURVEY_EN if p.get("route")=="survey" else EN
     cited, shown = set(), set()
@@ -51,7 +57,7 @@ def print_view(p, lang="both"):
             exp = next(e for e in p["experiments"] if e["id"]==content["exp"])
             html.append(chart(exp,content))
         else:
-            tag = {"title":"h1","heading":"h2","text":"p","note":"aside"}[kind]
+            tag = {"title":"h1","heading":"h2","subtitle":"h3","text":"p","note":"aside"}[kind]
             html.append(f"<{tag}>{h(content)}</{tag}>")
     return "".join(html).encode()
 
@@ -64,7 +70,7 @@ DRAW = "http://schemas.openxmlformats.org/drawingml/2006/"
 
 def drawing(i, width, height):
     size = f'cx="5486400" cy="{5486400 * height // width}"'
-    return f"""<w:p><w:r><w:drawing><wp:inline>
+    return f"""<w:p><w:pPr><w:keepNext/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline>
       <wp:extent {size}/><wp:docPr id="{i}" name="Figure {i}"/>
       <a:graphic><a:graphicData uri="{DRAW}picture"><pic:pic>
         <pic:nvPicPr><pic:cNvPr id="{i}" name="F{i}.png"/><pic:cNvPicPr/></pic:nvPicPr>
@@ -101,13 +107,13 @@ def docx(p, lang, images):
                 links.append(f'<Relationship Id="rId{i}" Type="{OFFICE}/image" Target="media/F{i}.png"/>')
                 body.append(drawing(i,width,height))
                 continue
-            size = dict(title=38,heading=30,text=23,note=20)[kind]
+            size = dict(title=36,subtitle=29,heading=30,text=24,note=20)[kind]
             face = "<w:b/>" if kind in ("title","heading") else ""
-            keep = "<w:keepNext/>" if face else ""
-            body.append(f"""<w:p><w:pPr>{keep}<w:spacing w:before="120" w:after="100" w:line="350"/></w:pPr>
+            keep = "<w:keepNext/>" if face or kind=="subtitle" else ""
+            body.append(f"""<w:p><w:pPr>{keep}<w:widowControl/><w:spacing w:before="{240 if kind=='heading' else 0}" w:after="120" w:line="270" w:lineRule="auto"/></w:pPr>
               <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体"/>{face}<w:sz w:val="{size}"/></w:rPr>
               <w:t xml:space="preserve">{h(content)}</w:t></w:r></w:p>""")
         z.writestr("word/_rels/document.xml.rels",f'<Relationships xmlns="{PKG}relationships">{"".join(links)}</Relationships>')
         z.writestr("word/document.xml", f"""<w:document xmlns:w="{W}" xmlns:r="{OFFICE}" xmlns:wp="{DRAW}wordprocessingDrawing"
-            xmlns:a="{DRAW}main" xmlns:pic="{DRAW}picture"><w:body>{"".join(body)}</w:body></w:document>""")
+            xmlns:a="{DRAW}main" xmlns:pic="{DRAW}picture"><w:body>{"".join(body)}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>""")
     return buf.getvalue()

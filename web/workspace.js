@@ -115,7 +115,7 @@ function render(){
  $('#railnav').innerHTML=Object.keys(pages).map(k=>
     (k==='home'?'<div class="railTitle">研究空间</div>':k==='design'?'<div class="railTitle">实验与分析</div>':k==='write'?'<div class="railTitle">撰写与交付</div>':'')+
     `<button class="nav" data-act="go" data-arg="${k}" ${k===page?'aria-current="page"':''}>${icon(k)}${pages[k]}${k==='review'&&p.checks.length?`<span class="badge">${p.checks.length}</span>`:''}</button>`).join('');
- $('#bottom').innerHTML=`${button('模型与设置','settings','sliders','nav')}<div class="local">${icon('save')}本机存储 <small>v0.70</small></div>`;
+ $('#bottom').innerHTML=`${button('模型与设置','settings','sliders','nav')}<div class="local">${icon('save')}本机存储 <small>v0.71</small></div>`;
  $('#top').innerHTML=`<div class="row crumb"><button id="menu" data-act="menu" aria-label="打开菜单">${icon('menu')}</button><span>科研工作台</span>${icon('next')}<b>${pages[page]}</b></div>
  <div class="actions"><span class="saved" id="saved"><i></i>已保存到本机</span>${button('导出','export','export','')}</div>`;
  const actions={

@@ -1,4 +1,5 @@
 """Project notebook, with immutable measurements and explicit revision checks."""
+import hashlib
 import io
 import json
 import re
@@ -321,7 +322,9 @@ def checks(p):
     issues = []
     def add(page,text,ident=""):
         issues.append(dict(page=page,text=text,id=ident))
-    if p["demo"] or any(e["synthetic"] for e in p["experiments"]):
+    if p.get("agent",{}).get("dataKind")=="simulation":
+        add("experiment","合成数据模拟研究，仅支持指定生成分布下的结论。")
+    elif p["demo"] or any(e["synthetic"] for e in p["experiments"]):
         add("experiment","含合成演示材料，不可当作实证结果。")
     survey = p.get("route") == "survey"
     for task in p.get("tasks",[]):
@@ -394,8 +397,15 @@ def result_text(e, en=False):
 
 
 def manuscript(p, lang="both"):
-    lines = ["# "+p["title"], p["question"]]
-    if p["demo"] or any(e["synthetic"] for e in p["experiments"]):
+    title_en=p.get("agent",{}).get("titleEn")
+    lines=["# "+(title_en if lang=="en" and title_en else p["title"])]
+    if lang=="both" and title_en:
+        lines.append("## "+title_en)
+    if not p.get("agent"):
+        lines.append(p["question"])
+    if p.get("agent",{}).get("dataKind")=="simulation":
+        lines.append("> 模拟研究，结论限于所设数据生成条件。 / Simulation study under specified conditions.")
+    elif p["demo"] or any(e["synthetic"] for e in p["experiments"]):
         lines.append("> 含合成演示数据，不可作实证引用。 / Contains synthetic example data.")
     english = paper.SURVEY_EN if p.get("route")=="survey" else paper.EN
     for i,s in enumerate(p["sections"]):
@@ -440,6 +450,29 @@ def bundle(p,atlas):
                         +"CPU programs target wasi-python. CUDA programs require PyTorch.\n")
             for t in a["trials"]:
                 z.writestr(f'agent/R{t["round"]}.py',program(t["code"],a["data"],a["kind"]!="cpu"))
+                if t.get("remote"):
+                    submitted=program(t["code"],a["data"],True,True)
+                    if hashlib.sha256(submitted.encode()).hexdigest()==t["remote"]["hash"]:
+                        z.writestr(f'agent/kaggle/R{t["round"]}.py',submitted)
+            rows=["round,seed,replicate,score"]
+            for t in a["trials"]:
+                batches=t.get("observations",[[s] for s in t["scores"]])
+                for seed,obs in zip(SEEDS,batches):
+                    rows.extend(f'{t["round"]},{seed},{i},{x}' for i,x in enumerate(obs))
+            z.writestr("agent/development.csv","\n".join(rows)+"\n")
+            v=a.get("verification")
+            if v:
+                r=v["round"]
+                z.writestr("agent/verify.py",program(a["trials"][0]["code"],[],a["kind"]!="cpu",
+                                                      compare=a["trials"][r-1]["code"]))
+                if v.get("remote"):
+                    submitted=program(a["trials"][0]["code"],[],True,True,compare=a["trials"][r-1]["code"])
+                    if hashlib.sha256(submitted.encode()).hexdigest()==v["remote"]["hash"]:
+                        z.writestr("agent/kaggle/verify.py",submitted)
+                rows=[f"seed,replicate,R1,R{r}"]
+                for seed,xs,ys in zip(v["seeds"],*v["paired"]):
+                    rows.extend(f"{seed},{i},{x},{y}" for i,(x,y) in enumerate(zip(xs,ys)))
+                z.writestr("agent/verification.csv","\n".join(rows)+"\n")
         z.writestr("review.md","# 复查清单\n\n"+"\n".join("- "+i["text"] for i in checks(p))+
                    "\n\n## 人工评语\n\n"+"\n".join(x["time"]+" "+x["note"] for x in p["reviews"]))
         bib = []

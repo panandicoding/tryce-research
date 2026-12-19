@@ -21,6 +21,13 @@ SWEEP = 'id,split,score,label\n1,dev,0.4,1\n2,dev,0.3,0\n3,test,0.45,0\n4,test,0
 
 
 class ResearchTools(unittest.TestCase):
+    def test_small_error_bars_remain_visible(self):
+        exp=measure("Round,Score\nR1,4.9\nR1,5.1\nR2,0.9\nR2,1.1","csv")
+        svg=chart(exp,dict(kind="line",metric="loss",title="Results",axis="Round",zero=False,errors=True))
+        ElementTree.fromstring(svg)
+        self.assertIn("5 ± 0.141",svg)
+        self.assertGreater(svg.rindex('stroke="#263e48"'),svg.rindex('r="4.4"'))
+
     def test_stats(self):
         x=measure("x,series,value\nb,z,2\nb,z,4\na,z,9","csv")
         self.assertEqual([g["x"] for g in x["points"]],["b","a"])

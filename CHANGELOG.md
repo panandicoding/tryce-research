@@ -2,12 +2,26 @@
 
 [项目首页 · Home](README.md)　·　[中文指南](docs/WORKSPACE_ZH.md)　·　[English guide](docs/WORKSPACE_EN.md)
 
+## v0.71 · 新种子复验与远程任务恢复 / Paired simulation checks and GPU recovery
+
+- 模拟研究可保留每次独立重复的原始分数。选优后可冻结方案，在未参与选择的种子上单独复验，生成配对数据、改善幅度、胜出次数、区间和第二张图。
+- Kaggle 提交同时核对状态码和平台回执。并发已满时自动等待，已创建的任务中断后按原编号查询。记录 GPU、PyTorch、CUDA、实际计算时间与总用时。
+- 论文区分开发和复验结果，支持英文标题、独立图号与引文。复查包包含逐次分数、复验程序和经提交哈希核对的 Kaggle 源码。
+- Added optional fresh-seed comparisons of frozen simulation methods, paired bootstrap intervals, development and verification CSVs, and a second figure. Kaggle jobs track capacity, queueing, hardware and computation time. Recovery distinguishes a rejected push from an uncertain response.
+
+- 以真实 Codex CLI 和 Kaggle Tesla T4 跑通三轮开发、独立配对复验及七节双语稿。修正小误差线被点标记遮挡的问题，精修改动数字或引文时会记录保留初稿的原因。
+- Verified the full workflow with Codex CLI and four private Kaggle T4 jobs. The paper reports every round, and the review log distinguishes retained drafts from accepted edits.
+
+[实测任务 · Live study](docs/assets/research71.jpg)　·　[配对复验 · Paired scores](docs/assets/paired71.jpg)　·　[双语稿 · Manuscript](docs/assets/paper71.jpg)
+
 ## v0.70 · Auto Research
 
 - 从研究方向创建独立任务，联网调研、构思假设、设计实验、编写程序、按结果迭代、绘图和双语写作。
 - 增加本机 WebAssembly、CUDA 容器、SSH 远程容器与 Kaggle T4。可暂停、单步、调整方案或接管稿件，支持重启恢复和完整复查包。
 - Added a checkpointed research agent, model-free retrieval benchmark, three-seed comparisons, a fixed evaluator after baseline, bilingual revision safeguards and per-round code export.
 - [中文操作说明](docs/AUTO_RESEARCH_ZH.md) · [English instructions](docs/AUTO_RESEARCH_EN.md)
+
+- 实机截图 · Screenshots　[入口](docs/assets/autopilot.jpg) · [检索实验](docs/assets/iterations.jpg) · [人工介入](docs/assets/intervene.jpg)
 
 ## v0.69 · 全流程科研工作台 / End-to-end research workspace
 

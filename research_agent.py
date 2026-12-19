@@ -11,10 +11,20 @@ import agent_methods as methods
 from workspace import project, edit, now, field, source_record, find, Conflict, checks, CITE
 
 STAGES = {"scope":"研究规划","search":"文献调研","idea":"提出假设","design":"实验设计","code":"编写代码",
-          "run":"运行实验","decide":"分析与迭代","plot":"绘制图表","write":"论文写作","polish":"双语精修","done":"交付"}
+          "run":"运行实验","decide":"分析与迭代","verify":"新种子复验","plot":"绘制图表","write":"论文写作","polish":"双语精修","done":"交付"}
 PAUSABLE = ("search","idea","design","code","decide","write")
 MAX_CALLS = 40
 BENCH = "retrieval"
+
+
+def elapsed(a,start):
+    # Use the persisted submission timestamp if this process reattached to Kaggle.
+    stamp=(a.get("remote") or {}).get("time")
+    return round(max(time.monotonic()-start,time.time()-stamp if stamp else 0),2)
+
+
+def after_rounds(a):
+    return "verify" if a.get("fresh") and a["dataKind"]=="simulation" else "plot"
 
 
 def log(a,text):
@@ -139,7 +149,7 @@ class Agent:
             budget=integer(d,"rounds",3,2,6),timeout=integer(d,"timeout",120,30,1800),gates=gate_list(d),
             notes=[],trials=[],errors=[],events=[],calls=[],columns=cols,data=records,selected=[],
             dataKind="csv" if raw else "papers",candidate=None,remote=None,repair=0,one=False,
-            query="",index=0,synthetic=bool(d.get("synthetic")),sourceCount=integer(d,"papers",8,4,16))
+            query="",index=0,fresh=d.get("fresh") is True and not raw and engine!=BENCH,synthetic=bool(d.get("synthetic")),sourceCount=integer(d,"papers",8,4,16))
         if raw:
             a["inputHash"]=fingerprint(records)
         log(a,"已创建独立项目。现有项目和原始稿件保持不变。")
@@ -171,7 +181,7 @@ class Agent:
                     self.live[ident].set()
                 a["status"]="stopped" if action=="stop" else ("pausing" if ident in self.live else "paused")
                 log(a,("已停止调度。" if action=="stop" else "请求暂停。")+
-                    ("已提交的 Kaggle 任务可能继续运行，请通过远端任务页核对。" if a.get("remote") else "已发送的请求可能产生费用。"))
+                    ("已提交的 Kaggle 任务可能继续运行，请通过远端任务页核对。" if (a.get("remote") or {}).get("id") else "已发送的请求可能产生费用。"))
             elif action in ("resume","step","apply","finish"):
                 if p["rev"]!=d.get("rev"):
                     raise Conflict("任务已更新，请刷新后重试。")
@@ -181,7 +191,7 @@ class Agent:
                 if action=="finish":
                     if not a["trials"] or a["stage"] not in ("code","run","decide") or a.get("remote"):
                         raise ValueError("当前不能结束实验。")
-                    a["stage"]="plot"
+                    a["stage"]=after_rounds(a)
                     a["candidate"]=None
                     log(a,"人工提前结束实验，使用已完成的轮次。")
                 restart=action!="apply"
@@ -196,6 +206,16 @@ class Agent:
 
     def adjust(self,p,d):
         a=p["agent"]
+        if d.get("retryMissing") is True:
+            remote=a.get("remote") or {}
+            if (a["status"]!="failed" or remote.get("state")!="submitting" or a["kind"]!="kaggle"
+                    or time.time()-remote.get("time",0)<90 or a["stage"] not in ("run","verify")):
+                raise ValueError("暂不符合重新核验条件，请先查询原任务。")
+            a["recheckMissing"]=True
+        if "fresh" in d and a["stage"] in ("scope","search","idea","design","code","run","decide","verify"):
+            if a.get("remote") and a["stage"]=="verify" and d["fresh"] is not True:
+                raise ValueError("请先回收已提交的复验任务。")
+            a["fresh"]=d["fresh"] is True and not a["columns"] and a["engine"]!=BENCH
         if "gates" in d:
             a["gates"]=gate_list(d)
         if "rounds" in d:
@@ -233,6 +253,9 @@ class Agent:
                 a.pop("protocol",None)
             log(a,"更换计算节点 · "+cfg["name"])
             return
+        if "dataNote" in d and a.get("plan") and a.get("trials") and a["stage"] in ("decide","code","run","verify","plot"):
+            a["dataNote"]=field(d,"dataNote",700)
+            log(a,"补充实际数据说明 · "+a["dataNote"])
         if "code" in d and a["stage"] in ("code","run") and not a.get("remote"):
             if a["engine"]==BENCH:
                 raise ValueError("轻量模式仅执行内置程序。")
@@ -248,6 +271,10 @@ class Agent:
             if not isinstance(x,dict):
                 raise ValueError("请核对方案。")
             plan=a["plan"]
+            if "data" in x:
+                plan["data"]=field(x,"data",500)
+            if "metric" in x:
+                plan["metric"]=field(x,"metric",45)
             for key in ("method","criterion"):
                 plan[key]=field(x,key,2000 if key=="method" else 500)
             if "code" in d and (a.get("candidate") or {}).get("reason")=="研究者手动修改代码":
@@ -330,7 +357,7 @@ class Agent:
             raise ValueError("模型调用失败或输出格式无效。请检查配置、登录及用量，再继续。") from None
         if signal.is_set():
             raise compute.Cancelled()
-        record["state"]="received"
+        record.update(state="received",finished=now())
         return result
 
     def save_plan(self,p):
@@ -386,6 +413,9 @@ class Agent:
                          "Add readings, an array of objects {id,quote,finding,limit} for your cited abstracts. quote must "
                          "be a short verbatim substring of the abstract. finding and limit in Chinese, <=160 characters each. "
                          "Avoid claiming novelty. Without CSV use the papers as data or a clearly marked simulation. "
+                         "All "+str(a["budget"])+" rounds compare candidates on three fixed seed groups 17,29,53. "
+                         "Each group returns one score or up to 16 paired simulation replicates, no other outputs. "
+                         "Do not propose unsupported statistics or a different seed schedule. "
                          "No external dependencies or additional data collection.",context()|{"focus":a.get("focus","")})
                 ids=item.get("sources")
                 if not isinstance(ids,list) or not 1<=len(ids)<=5 or not all(k in a["selected"] for k in ids):
@@ -405,6 +435,8 @@ class Agent:
                                 s[k]=entry[k][:400]
             obj={k:field(item,k,size) for k,size in (("title",120),("hypothesis",1500),("alternative",1000),("plan",2000),("metric",45))}
             edit(p,"idea",obj,self.atlas)
+            if not lite and p["title"]==" ".join(p["question"].split())[:48] and len(obj["title"])<=90:
+                p["title"]=obj["title"]
             log(a,"采用 "+p["active"]+" · "+obj["title"])
             a["stage"]="design"
         elif stage=="design":
@@ -416,7 +448,10 @@ class Agent:
                 r=ask("Design an executable small computational study in Chinese. JSON strings name, method, data "
                       "(provenance), kind (csv when columns provided, otherwise papers or simulation), baseline and change "
                       "(distinct one-line labels each under 45 characters), metric (under 40 chars), direction (max or min), "
-                      "criterion. Plan a single numeric objective per seed. Freeze the evaluation and metric across rounds. "
+                      "criterion. All rounds run an identical evaluator on seeds 17,29,53 comparing one method per round. "
+                      "Return one numeric objective per seed or at most 16 scores per simulation seed for averaging. "
+                      "Propose no other evaluation schedule. Do not claim preregistration. "
+                      "Use a short language-neutral metric label like RMSE. "
                       "No downloads. Describe what the experiment can establish. "+("Use torch CUDA." if a["kind"]!="cpu" else
                       "Use numpy/scipy or stdlib, no torch."),context()|dict(rounds=a["budget"],seconds=a["timeout"]))
                 plan={k:field(r,k,n) for k,n in [("name",100),("method",2000),("data",500),("kind",16),("baseline",60),
@@ -433,7 +468,7 @@ class Agent:
             a["stage"]="code"
         elif stage=="code":
             if len(a["trials"])>=a["budget"]:
-                a["stage"]="plot"
+                a["stage"]=after_rounds(a)
                 return
             if lite:
                 a["candidate"]=methods.baseline_code(a["trials"])
@@ -455,7 +490,7 @@ class Agent:
             a["stage"]="run"
         elif stage=="run":
             if len(a["trials"])>=a["budget"] and not a.get("remote"):
-                a["stage"]="plot"
+                a["stage"]=after_rounds(a)
                 return
             try:
                 self.run_trial(p,signal)
@@ -476,7 +511,9 @@ class Agent:
             result=("建立基线" if t["gain"] is None else
                     ("保留改动" if t["kept"] else "保留先前方案")+f' · 有向改进 {t["gain"]:+.6g}')
             log(a,f'R{t["round"]} · {result}')
-            a["stage"]="code" if len(a["trials"])<a["budget"] else "plot"
+            a["stage"]="code" if len(a["trials"])<a["budget"] else after_rounds(a)
+        elif stage=="verify":
+            self.verify(p,signal)
         elif stage=="plot":
             self.plot(p)
             log(a,a["experiment"]+" → "+a["figure"]+" · 各轮均值和样本标准差")
@@ -495,18 +532,67 @@ class Agent:
         else:
             log(a,"将按错误信息重写程序。")
 
-    def run_trial(self,p,signal):
+    def run_program(self,p,signal,source):
         a=p["agent"]
         cfg=self.nodes[a["compute"]]
         if fingerprint(cfg)!=a["nodeHash"]:
             raise ValueError("算力配置已改变，未提交。")
-        code=a["candidate"]["code"]
-        remote=a["kind"]=="kaggle"
-        source=compute.program(code,a["data"],a["kind"]!="cpu",remote)
         def checkpoint(ident):
             a["remote"]=ident
-            log(a,"登记远程任务 · "+ident["id"])
+            if ident.get("state")=="capacity":
+                seconds=round(ident["retryAfter"]-time.time())
+                log(a,f"Kaggle 并发名额尚未确认可用，未提交。{seconds} 秒后只读检查名额。")
+                self.checkpoint(p,signal)
+                return
+            state={"queued":"等待 GPU","running":"GPU 正在计算","starting":"节点启动中","submitted":"已提交"}.get(ident.get("state"),"登记远程任务")
+            log(a,state+" · "+ident["id"])
             self.checkpoint(p,signal)
+        if a["kind"]=="kaggle":
+            if a.pop("recheckMissing",False) and a.get("remote"):
+                self.checkpoint(p,signal)
+                prior=((a["trials"][-1].get("remote") or {}).get("id") if a["trials"] else None)
+                compute.verify_missing(a["remote"]["id"],signal,prior)
+                log(a,"原提交没有远端记录，经核对后重新提交 · "+a["remote"]["id"])
+                a["remote"]=None
+                self.checkpoint(p,signal)
+            result=compute.kaggle(cfg,source,signal,a["timeout"],a.get("remote"),checkpoint)
+            if not re.search(r"\bT4\b",result["device"],re.I):
+                raise ValueError("远端没有报告 T4 设备，请核实实际分配的 GPU。")
+            return result
+        if a["kind"]=="cpu":
+            return compute.wasi(source,signal,a["timeout"])
+        return compute.container(cfg,source,signal,a["timeout"])
+
+    def verify(self,p,signal):
+        a=p["agent"]
+        first=a["trials"][0]
+        best=next(t for t in reversed(a["trials"]) if t["kept"])
+        if not a.get("fresh") or a["dataKind"]!="simulation" or best["round"]==1:
+            log(a,"无待复验的入选模拟方案。")
+            a["stage"]="plot"
+            return
+        if a.get("verification"):
+            raise ValueError("已有复验结果，禁止重新选优。")
+        source=compute.program(first["code"],[],a["kind"]!="cpu",a["kind"]=="kaggle",compare=best["code"])
+        start=time.monotonic()
+        try:
+            result=self.run_program(p,signal,source)
+        except compute.KaggleFailure as exc:
+            a.update(remote=None,status="failed",error=str(exc))
+            log(a,str(exc))
+            return
+        if "paired" not in result:
+            raise ValueError("未取回完整复验。")
+        summary=methods.paired_summary(result,a["plan"]["direction"])
+        a["verification"]=result|dict(round=best["round"],summary=summary,elapsed=elapsed(a,start),
+                                     remote=a["remote"],sha256=hashlib.sha256(source.encode()).hexdigest())
+        log(a,f'冻结 R{best["round"]} 对比 R1 · {summary["n"]} 对 · 胜出 {summary["wins"]} 对 · {result["device"]}')
+        a.update(remote=None,stage="plot")
+
+    def run_trial(self,p,signal):
+        a=p["agent"]
+        code=a["candidate"]["code"]
+        source=compute.program(code,a["data"],a["kind"]!="cpu",a["kind"]=="kaggle")
         start=time.monotonic()
         if a["engine"]==BENCH:
             # Only the trusted, installed procedure is called directly, never user code.
@@ -514,16 +600,16 @@ class Agent:
                 raise ValueError("检索基准需要至少四篇带摘要的文献。")
             args=a["candidate"]["params"]
             result=compute.validate(dict(scores=[methods.retrieval(s,a["data"],"cpu",*args,.65) for s in compute.SEEDS],device="CPU"))
-        elif remote:
-            result=compute.kaggle(cfg,source,signal,a["timeout"],a.get("remote"),checkpoint)
-        elif a["kind"]=="cpu":
-            result=compute.wasi(source,signal,a["timeout"])
         else:
-            result=compute.container(cfg,source,signal,a["timeout"])
+            result=self.run_program(p,signal,source)
+        if a["dataKind"]=="simulation" and len(set(result.get("scores",[])))==1:
+            log(a,"各组模拟分数完全相同，请核对随机种子是否实际改变了样本。")
+        if "scores" not in result:
+            raise ValueError("未收到本轮实验分数。")
         if a["engine"]!=BENCH:
             a["evaluator"]=a["candidate"].pop("evaluation")
         t=methods.trial_record(a,result)
-        t.update(elapsed=round(time.monotonic()-start,2),remote=a.get("remote"))
+        t.update(elapsed=elapsed(a,start),remote=a.get("remote"))
         a["trials"].append(t)
         log(a,f'R{t["round"]} · {t["device"]} · {a["plan"]["metric"]} = {t["mean"]:.6g} ± {t["sd"]:.4g}')
         a.update(candidate=None,repair=0,remote=None,stage="decide")
@@ -534,14 +620,29 @@ class Agent:
         raw="Round,Score\n"+"".join(f'R{t["round"]},{s}\n' for t in a["trials"] for s in t["scores"])
         synthetic=a["dataKind"]=="simulation" or a["synthetic"]
         best=next(t for t in reversed(a["trials"]) if t["kept"])
+        provenance=a.get("dataNote") or plan["data"]
         edit(p,"measure",dict(mode="csv",name=plan["name"],metric=plan["metric"],csv=raw,protocol=a["protocol"],
-             synthetic=synthetic,note=f'Auto Research · {a["nodeName"]} · 种子 {compute.SEEDS} · {plan["data"]} · 选定 R{best["round"]}'),self.atlas)
+             synthetic=synthetic,note=f'Auto Research · {a["nodeName"]} · 种子 {compute.SEEDS} · {provenance} · 选定 R{best["round"]}'),self.atlas)
         e=p["experiments"][-1]
         a.update(experiment=e["id"],best=best["round"])
         edit(p,"figure",dict(kind="line",errors=True,exp=e["id"],title=plan["name"],axis="轮次 / Round",
              metric=plan["metric"],caption=("模拟数据 · " if synthetic else "")+
-             f'各轮共用三组种子，误差线为样本标准差。按均值{"最大" if plan["direction"]=="max" else "最小"}选择 R{best["round"]}。'),self.atlas)
+             f'各轮共用 3 个开发种子，误差线为组均值的样本标准差。选定 R{best["round"]}。'
+             f' Development scores on the same 3 seeds. Error bars show the sample SD of group means.'),self.atlas)
         a["figure"]=p["figures"][-1]["id"]
+        if a.get("verification"):
+            v=a["verification"]
+            r=v["round"]
+            raw="Method,Score\n"+"".join(f'R{arm},{x}\n' for arm,batches in zip([1,r],v["paired"])
+                                                  for row in batches for x in row)
+            name=f'新种子配对复验 · R1 / R{r}'
+            edit(p,"measure",dict(mode="csv",name=name,metric=plan["metric"],csv=raw,protocol=a["protocol"],
+                 synthetic=True,note=f'固定 R1 和 R{r} · {v["summary"]["n"]} 对 · 复验数据不参与选优'),self.atlas)
+            v["experiment"]=p["experiments"][-1]["id"]
+            edit(p,"figure",dict(kind="bar",errors=True,exp=v["experiment"],title=name,axis="方案 / Method",
+                 metric=plan["metric"],caption=f'模拟复验 · {v["summary"]["n"]} 对新观测。误差线为各方法逐次得分的样本标准差。'
+                 f' Frozen methods on {v["summary"]["n"]} new simulation pairs. Error bars show the sample SD across draws.'),self.atlas)
+            v["figure"]=p["figures"][-1]["id"]
 
     def manuscript(self,p,signal):
         a=p["agent"]
@@ -561,25 +662,35 @@ class Agent:
             elif writing:
                 context=methods.draft_context(p)
                 context.update(section=s["title"],previous=[t["zh"][:500] for t in p["sections"] if t["zh"]],
-                               best_code=a["trials"][a["best"]-1]["code"][:6000])
+                               best_code=a["trials"][a["best"]-1]["code"][:12000],
+                               device=a["trials"][0]["device"],torch=a["trials"][0].get("torchVersion"),
+                               cuda=a["trials"][0].get("cudaVersion"))
                 data=self.ask(p,signal,
                   "Write this one manuscript section in parallel academic Chinese and English, JSON strings zh and en. "
                   "Only use the supplied evidence and measured scores. Explain uncertainty. No fictional methods, "
                   "significance or claims of generalization. State if data are simulated. Use identical numeric literals "
-                  "and identical bracketed source IDs in both versions. Related work must cite supplied abstracts [S1] etc. "
-                  "The application adds measured results automatically. Discuss the observed trend qualitatively in "
-                  "the results section, without digits, IDs, numbers or references. "
-                  "No title or bibliography. Use at most 220 English words.",context)
+                  "and identical bracketed source IDs in both versions. Cite only supplied IDs. "
+                  "Actual code and logs take precedence over proposals and the original design. Never call it preregistered. "
+                  "Avoid repeating previous sections. Keep development and confirmation results distinct. "
+                  "Avoid unsupported controls, tests or methods. Use ASCII digits, matching units and signs in both languages. "
+                  "No heading or bibliography. Aim for up to 180 English words unless specified otherwise. "
+                  +methods.SECTION_FOCUS[s["id"]],context)
+                if s["id"]=="P1" and isinstance(data.get("titleEn"),str) and 1<=len(data["titleEn"])<=220:
+                    a["titleEn"]=field(data,"titleEn",220)
             else:
                 data=self.ask(p,signal,"Edit the two versions for academic clarity. Return JSON strings zh and en. "
-                         "Preserve all numbers, every citation, uncertainty, and any simulation label. Never add findings.",
+                         "Preserve all numbers, every citation, uncertainty, and any simulation label. Never add findings. "
+                         "Keep each numeric literal, sign, percentage and citation exactly as written in its language. "
+                         "Do not convert numerals to words or round numbers.",
                          dict(zh=s["zh"],en=s["en"],section=s["title"],terms=p["terms"],instructions=a["notes"][-5:]))
+            retained=False
             try:
                 values=methods.validate_text(p,data,None if writing else s)
             except ValueError as err:
                 if writing:
                     raise
-                log(a,str(err)+" · "+s["title"]+"，保留初稿")
+                retained=True
+                log(a,"保留初稿 · "+s["title"]+" · "+str(err))
                 values={k:s[k] for k in ("zh","en")}
             if writing and s["id"]=="P3" and not any(i.startswith("S") for i in CITE.findall(values["zh"])):
                 raise ValueError("相关工作缺少有效引用。可补充要求后重试。")
@@ -589,11 +700,14 @@ class Agent:
                     comment=values[lang]
                     values[lang]=block[lang]+("" if re.search(r"\d",comment) else "\n\n"+comment)
             if writing and (a["dataKind"]=="simulation" or a["synthetic"]) and s["id"] in ("P1","P5"):
-                values["zh"]="模拟实验。"+values["zh"]
-                values["en"]="Simulation study. "+values["en"]
-            edit(p,"section",values|dict(id=s["id"],reason="Auto Research · "+STAGES[a["stage"]]),self.atlas)
-            owned[s["id"]]=fingerprint([s["zh"],s["en"]])
-            log(a,("完成初稿" if writing else "对照精修")+" · "+s["title"])
+                if "模拟" not in values["zh"] and "合成" not in values["zh"]:
+                    values["zh"]="模拟实验。"+values["zh"]
+                if not re.search(r"simulat|synthetic",values["en"],re.I):
+                    values["en"]="Simulation study. "+values["en"]
+            if not retained:
+                edit(p,"section",values|dict(id=s["id"],reason="Auto Research · "+STAGES[a["stage"]]),self.atlas)
+                owned[s["id"]]=fingerprint([s["zh"],s["en"]])
+                log(a,("完成初稿" if writing else "对照精修")+" · "+s["title"])
         a["index"]+=1
         if a["index"]==len(p["sections"]):
             a.update(stage="polish" if writing else "done",index=0)

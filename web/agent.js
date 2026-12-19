@@ -42,7 +42,7 @@ function composeAgent(){
  <label>文献上限<input type="number" name="papers" min="4" max="16" value="12" required></label>
  <div id="autoFile"><label>可选 · 自有数据 CSV<input type="file" name="file" accept=".csv,text/csv"></label>
  <small>UTF-8，最多 20 万字、5000 行。模型会收到列名、指标和异常类型，不直接发送原始表。远程计算会发送数据和代码。</small>
- <label class="check"><input type="checkbox" name="synthetic">上传的是模拟数据</label></div>
+ <label class="check"><input type="checkbox" name="synthetic">上传的是模拟数据</label>${freshOption(false)}</div>
  <div><h3>在哪些阶段完成后暂停？</h3>${gateOptions()}</div></div></details>
  <div id="autoRemote" class="warning"></div><div class="line"><small id="runCost"></small><button id="autoLaunch" type="submit" class="primary">${icon('agent')}启动自主研究</button></div></form>
  <div class="stack"><section class="panel"><h2>任务将如何推进</h2>
@@ -74,7 +74,7 @@ function composeAgent(){
         csv=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
      }
      p=await api('/api/agent',{topic:d.get('topic'),engine:engine.value,compute:node.value,expected:engineName(engine.value),
-       csv,modelConsent:true,remoteConsent:!!d.get('remoteConsent'),synthetic:!!d.get('synthetic'),
+       csv,fresh:!!d.get('fresh')&&!csv,modelConsent:true,remoteConsent:!!d.get('remoteConsent'),synthetic:!!d.get('synthetic'),
        timeout:+d.get('timeout'),rounds:+d.get('rounds'),papers:+d.get('papers'),gates:d.getAll('gate')});
      projects.unshift({id:p.id,title:p.title});newAuto=false;section='P1';experimentId=currentFig='';go('agent');
    },ev.submitter);
@@ -112,26 +112,53 @@ function controls(a){
   button(a.status==='failed'?'重试本步':'继续运行','resumeAuto','arrow','primary')+button('停止','stopAuto');
  return button('打开论文','go','write','tinted','write')+button('导出','export','export','primary');
 }
+function runtimeInfo(t){
+ if(!t)return '';
+ const details=[t.device,t.torchVersion?'PyTorch '+t.torchVersion:'',t.cudaVersion?'CUDA '+t.cudaVersion:'',
+     t.computeSeconds!==undefined?'计算 '+t.computeSeconds.toFixed(2)+' s':'',t.peakBytes?'显存峰值 '+(t.peakBytes/1048576).toFixed(0)+' MiB':''];
+ return `<small>${esc(details.filter(Boolean).join(' · '))}${t.remote?`　<a href="https://www.kaggle.com/code/${esc(t.remote.id)}" target="_blank" rel="noopener">查看 Kaggle 任务</a>`:''}</small>`;
+}
+function pairedPanel(a){
+ const v=a.verification;
+ if(!v)return a.fresh&&a.dataKind==='simulation'&&working(a)?'<p class="note">开发后将冻结入选方法，用新种子和基线配对复验。如果基线最佳则跳过。</p>':'';
+ const s=v.summary;
+ return `<section class="panel paired"><div class="line"><h2>新种子配对复验</h2>${tag(s.n+' 对模拟观测','green')}</div>
+ <p>复验仅比较冻结的 R1 和 R${v.round}，不再选优。</p>
+ <div class="pairStats"><div><small>R1 · 基线</small><b>${fmt(s.baseline)}</b></div>
+ <div><small>R${v.round} · 入选</small><b>${fmt(s.selected)}</b></div>
+ <div><small>入选方法胜出</small><b>${s.wins} / ${s.n}</b></div></div>
+ ${s.interval?`<p>平均配对相对改善 <b>${s.relative.toFixed(3)}%</b>，95% 自助法区间 ${s.interval.map(n=>n.toFixed(3)+'%').join(' 至 ')}。</p>`:''}
+ ${v.figure?`<img class="chart" src="${ep()}/${v.figure}.svg" alt="新种子复验对比图">`:''}
+ <div>${runtimeInfo(v)}</div>
+ <details id="pairedRows"><summary>逐对查看</summary><div class="scroll"><table><thead><tr><th>种子</th><th>组内序号</th><th>R1</th><th>R${v.round}</th></tr></thead>
+ <tbody>${v.seeds.map((seed,i)=>v.paired[0][i].map((x,j)=>`<tr><td>${seed}</td><td>${j}</td><td>${fmt(x)}</td><td>${fmt(v.paired[1][i][j])}</td></tr>`).join('')).join('')}</tbody></table></div></details></section>`;
+}
+function freshOption(checked){
+ return `<label class="check"><input name="fresh" type="checkbox" ${checked?'checked':''}>模拟实验选优后用新种子配对复验（额外运行一次，远程节点会消耗额度）</label>`;
+}
 function drawAgent(){
  const a=p.agent,stages=config.agent.stages,ks=Object.keys(stages),idx=ks.indexOf(a.stage),last=a.trials.at(-1),best=a.trials.filter(t=>t.kept).at(-1);
  const files=[['source',p.sources.length+' 篇文献'],['idea',p.ideas.length+' 个假设'],['design',p.protocols.length+' 份方案'],['figure',p.figures.length+' 张图表'],['write',p.sections.filter(s=>s.zh||s.en).length+' / 7 节']];
  const opened=[...document.querySelectorAll('#body details[open]')].map(d=>d.id);
  const next=['code','run'].includes(a.stage)?' · R'+Math.min(a.trials.length+1,a.budget):['write','polish'].includes(a.stage)?' · '+p.sections[a.index].title:'';
- const progress=ks.filter(k=>k!=='done');
+ const progress=ks.filter(k=>k!=='done'&&(k!=='verify'||a.stage==='verify'||(a.fresh&&a.dataKind==='simulation')));
  $('#body').innerHTML=`<div class="stack"><section class="panel agentMain">
  <div class="line"><div class="row">${signalStatus(a)}<h2>${esc(p.title)}</h2></div><div class="actions">${controls(a)}</div></div>
  <div class="row meta">${esc(a.model)} · ${esc(a.nodeName)} · ${a.trials.length} / ${a.budget} 轮 · 已发出 ${a.calls.length} 次模型请求 · ${esc(dt(a.started))} 开始</div>
- <div class="strides">${progress.map((k,i)=>`<div class="${i<idx?'passed':i===idx?'present':''}">${stages[k]}</div>`).join('')}</div>
+ <div class="strides">${progress.map(k=>`<div class="${ks.indexOf(k)<idx?'passed':ks.indexOf(k)===idx?'present':''}">${stages[k]}</div>`).join('')}</div>
  <div class="autoInfo"><strong>${stages[a.stage]}${esc(next)}</strong>　${esc(a.error||a.events.at(-1)?.text)}</div>
- ${a.remote?`<p class="warning">远程任务 <a href="https://www.kaggle.com/code/${esc(a.remote.id)}" target="_blank" rel="noopener">${esc(a.remote.id)}</a> · 暂停或停止调度不会撤回已提交的运行。</p>`:''}
+ ${a.remote?.state==='capacity'?`<p class="warning">Kaggle 等待空位。下次检查时间 ${esc(new Date(a.remote.retryAfter*1000).toLocaleTimeString())}，尚未占用 GPU。</p>`:''}
+ ${a.remote?.id?`<p class="warning">${({queued:'等待 GPU',starting:'节点启动中',running:'GPU 正在计算',submitting:'正在核验提交',submitted:'已提交'})[a.remote.state]||'远程任务'} <a href="https://www.kaggle.com/code/${esc(a.remote.id)}" target="_blank" rel="noopener">${esc(a.remote.id)}</a> · 暂停或停止调度不会撤回已提交的运行。</p>`:''}
+ ${a.status==='failed'&&a.remote?.state==='submitting'?button('核实未创建后重新提交','retryMissingAuto','arrow','tinted'):''}
  ${a.status==='complete'?`<p>初稿已生成，尚有 ${p.checks.length} 项检查提醒。请核对原始材料、实验和结论。${button('审稿与交付','go','arrow','plain','review')}</p>`:''}
  ${waiting(a)&&a.trials.length&&['code','run','decide'].includes(a.stage)&&!a.remote?button('按现有结果提前结束实验，转入绘图和写作','finishAuto','figure','plain'):''}
  </section><div class="autoGrid"><div class="stack">
+ ${pairedPanel(a)}
  <section class="panel"><div class="line"><h2>实验迭代</h2>${best?tag('当前最佳 R'+best.round+' · '+fmt(best.mean),'green'):tag('每轮 3 个种子')}</div>
  <p>${a.plan?esc(a.plan.metric)+' · '+(a.plan.direction==='max'?'越高越好':'越低越好')+' · 同分保留先前方案':'先确定指标和基线，再逐轮比较。'} ${a.dataKind==='simulation'||a.synthetic?tag('模拟数据','gold'):''}</p>
  ${a.figure?`<img class="chart" src="${ep()}/${a.figure}.svg" alt="各轮结果图">`:''}
- ${last?`<div class="scroll"><table><thead><tr><th>轮次</th><th>均值 ± SD</th><th>用时</th><th>决策</th><th>程序</th></tr></thead><tbody>
- ${a.trials.map(t=>`<tr><td>R${t.round}</td><td>${fmt(t.mean)} ± ${fmt(t.sd)}</td><td>${t.elapsed} s</td><td>${tag(t.round===1?'基线':t.kept?'保留':'淘汰',t.kept?'green':'')}</td><td>${button('查看代码','autoCode','layers','plain',t.round)}</td></tr>`).join('')}</tbody></table></div><p>${esc(last.reason)}</p>`:''}
+ ${last?`<div class="scroll"><table><thead><tr><th>轮次</th><th>均值 ± SD</th><th>任务总用时</th><th>决策</th><th>程序</th></tr></thead><tbody>
+ ${a.trials.map(t=>`<tr><td>R${t.round}</td><td>${fmt(t.mean)} ± ${fmt(t.sd)}</td><td>${t.elapsed} s</td><td>${tag(t.round===1?'基线':t.kept?'保留':'淘汰',t.kept?'green':'')}</td><td>${button('查看代码','autoCode','layers','plain',t.round)}</td></tr>`).join('')}</tbody></table></div><p>${runtimeInfo(last)}</p><p>${esc(last.reason)}</p>`:''}
  ${a.candidate?`<div class="line entry"><b>下一轮 · ${esc(a.candidate.reason)}</b>${button('查看程序','autoCode','layers','tinted','next')}</div>`:''}
  ${a.errors.length?`<details id="errors"><summary>失败记录 · ${a.errors.length}</summary>${a.errors.map((x,i)=>`<p>R${x.round} · ${esc(x.error)}</p>${button('检查代码','autoCode','','plain','error'+i)}`).join('')}</details>`:''}
  </section>
@@ -140,7 +167,7 @@ function drawAgent(){
  ${a.warnings?.length?`<small>${esc(a.warnings.join(' · '))}</small>`:''}
  ${a.focus?`<p>研究问题　${esc(a.focus)}</p>`:''}${a.gap?`<p>${esc(a.gap)} ${esc(a.basis?.join(' · '))}</p>`:''}
  ${active()?`<div class="note">${tag(p.active)} ${esc(active().hypothesis)}</div>`:''}
- ${a.plan?`<dl><dt>方法</dt><dd>${esc(a.plan.method)}</dd><dt>数据</dt><dd>${esc(a.plan.data)}</dd><dt>判定标准</dt><dd>${esc(a.plan.criterion)}</dd></dl>`:''}
+ ${a.plan?`<dl><dt>方法</dt><dd>${esc(a.plan.method)}</dd><dt>数据</dt><dd>${esc(a.dataNote||a.plan.data)}</dd><dt>判定标准</dt><dd>${esc(a.plan.criterion)}</dd></dl>`:''}
  <div class="actions">${files.map(([k,t])=>button(t,'go',k,'',k)).join('')}</div></section></div>
  <div class="stack"><div class="panel"><div class="line"><h2>运行日志</h2>${button('完整记录','allEvents','clock','plain')}</div>
  ${timeline(a.events.slice(-9))}</div><div class="panel"><h2>人工指导</h2>${a.notes.map(n=>`<p class="copy">${esc(n)}</p>`).join('')||'<p>暂停后可设置检查点，改检索词、研究方案或下一轮代码。已完成的轮次会保留。</p>'}
@@ -166,19 +193,23 @@ function intervention(){
  ${['scope','search','idea'].includes(a.stage)?input('query','指定检索词 · 修改后重新检索',a.query,160,'英文关键词',false):''}
  ${canSwitch?`<label>计算节点 · 更换后重新设计实验<select name="compute">${config.agent.nodes.filter(n=>n.ready||n.id===a.compute).map(n=>opt(n.id,n.name,a.compute)).join('')}</select></label><div id="changeNotice"></div>`:''}
  ${select?`<details><summary>参与后续研究的文献</summary>${p.sources.map(s=>`<label class="check entry"><input name="selected" type="checkbox" value="${s.id}" ${a.selected.includes(s.id)?'checked':''} ${s.quote?'':'disabled'}>${s.id} · ${esc(s.title)}</label>`).join('')}</details>`:''}
- ${modifyPlan?`<details><summary>编辑设计并重新生成程序</summary>${area('method','方法',a.plan.method,3,2000)}${area('criterion','判定标准',a.plan.criterion,2,500)}</details>`:''}
+ ${modifyPlan?`<details><summary>编辑设计并重新生成程序</summary>${input('metric','主指标',a.plan.metric,45)}${area('data','数据来源',a.plan.data,3,500)}${area('method','方法',a.plan.method,3,2000)}${area('criterion','判定标准',a.plan.criterion,2,500)}</details>`:''}
  ${canCode&&a.engine!=='retrieval'?`<details><summary>下一轮 Python 程序</summary>${area('code','编辑 predict 与 evaluate（首轮后锁定评估函数）',a.candidate?.code||'',10,30000,'',false)}<label class="check"><input type="checkbox" name="regenerate">丢弃候选程序，根据指导重新生成</label></details>`:''}
- ${!['write','plot','polish'].includes(a.stage)?`<label>最大轮数<input name="rounds" type="number" min="${Math.max(2,a.trials.length)}" max="6" value="${a.budget}"></label>`:''}
+ ${a.dataKind==='simulation'&&!['write','plot','polish'].includes(a.stage)&&!a.remote?freshOption(a.fresh):''}
+ ${a.trials.length&&['code','run','decide','verify','plot'].includes(a.stage)?area('dataNote','实际数据说明（保留原方案）',a.dataNote||'',3,700,'',false):''}
+ ${!['write','plot','polish','verify'].includes(a.stage)?`<label>最大轮数<input name="rounds" type="number" min="${Math.max(2,a.trials.length)}" max="6" value="${a.budget}"></label>`:''}
  <div>人工检查点${gateOptions(a.gates)}</div>`,'保存调整',async d=>{
     const data=new FormData($('#actionForm'));
     const args={note:d.note,query:d.query,gates:data.getAll('gate'),regenerate:!!d.regenerate};
     if(d.compute&&d.compute!==a.compute){
        args.compute=d.compute;args.remoteConsent=!!d.remoteConsent;
     }
+    if($('#actionForm').elements.fresh)args.fresh=!!d.fresh;
+    if(d.dataNote?.trim())args.dataNote=d.dataNote;
     if(d.rounds)args.rounds=Number(d.rounds);
     if(select)args.selected=data.getAll('selected');
     if(d.code?.trim())args.code=d.code;
-    if(modifyPlan&&(d.method!==a.plan.method||d.criterion!==a.plan.criterion))args.plan={method:d.method,criterion:d.criterion};
+    if(modifyPlan&&(d.method!==a.plan.method||d.criterion!==a.plan.criterion||d.metric!==a.plan.metric||d.data!==a.plan.data))args.plan={method:d.method,criterion:d.criterion,metric:d.metric,data:d.data};
     await agentControl('apply',args);
  },true);
  if(canSwitch){
@@ -198,12 +229,14 @@ async function autoAction(act,id){
  case 'stepAuto':case 'resumeAuto':case 'finishAuto':
     await agentControl(act.replace('Auto',''));return render();
  case 'adjustAuto':return intervention();
+ case 'retryMissingAuto':return form('核验远端任务','<p>先在 Kaggle 检查原编号。提交至少 90 秒后，若平台未列出该任务且通过账号与历史提交核验，将重新提交一次并消耗 GPU 额度。已有回执的任务只允许继续查询。</p>','核验并重试',()=>agentControl('resume',{retryMissing:true}));
  case 'stopAuto':return form('停止研究任务','<p>保留已保存的文献、代码、结果与稿件。停止后不能从这里恢复。已发出的请求或已提交的云端任务仍可能产生费用。</p>','停止调度',()=>agentControl('stop'));
  case 'allEvents':return openDialog('完整运行记录',timeline(p.agent.events));
  case 'autoCode':{
     const a=p.agent,t=id==='next'?a.candidate:id.startsWith('error')?a.errors[Number(id.slice(5))]:a.trials[Number(id)-1];
     return openDialog('实验程序 · '+(t.round?'R'+t.round:'待运行'),`<p class="copy">${esc(t.reason||t.error)}</p>
     ${t.scores?`<small>${esc(t.device)} · ${t.scores.map((v,i)=>config.agent.seeds[i]+' → '+fmt(v)).join('　')}</small>`:''}
+    ${t.scores?runtimeInfo(t):''}
     <pre class="autoCode">${esc(t.code)}</pre>
     <small>${t.sha256?'SHA-256 · '+esc(t.sha256):''} 完整复查包包含已运行的程序与输入数据，执行前请检查代码。</small>`,true);
  }

@@ -1088,7 +1088,7 @@ def serve(atlas,port):
                         return self.send(200,atlas.lab.get(i),extra={'Content-Disposition':f'attachment; filename="experiment-{i[:8]}.json"'})
                     if not post and not a:return self.send(200,atlas.lab.get(i))
                 if path=='/api/runs':return self.send(201,atlas.create(d)) if post else self.send(200,[{k:s[k] for k in ('id','question','status','mode','updated')} for s in atlas.list()])
-                if path=='/api/config' and not post:return self.send(200,{'version':'0.70','agent':atlas.agent.config(),'models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
+                if path=='/api/config' and not post:return self.send(200,{'version':'0.71','agent':atlas.agent.config(),'models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
                 m=re.fullmatch(r'/api/runs/([0-9a-f]{32})(?:/(continue|resume|stop|md|json))?',path)
                 if m:
                     i,a=m.groups()
