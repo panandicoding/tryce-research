@@ -64,7 +64,7 @@ function taskPanel(){
 }
 function taskDialog(text='',target=''){
  form('添加研究任务',area('text','具体事项',text.slice(0,900),4,900,'比如，在新数据集上重复主实验')+
- `<label>关联环节<select name="target">${Object.keys(pages).filter(k=>k!=='home').map(k=>opt(k,pages[k],target||(page==='home'?'idea':page))).join('')}</select></label>`,'添加任务',d=>change('task',d));
+ `<label>关联环节<select name="target">${Object.keys(pages).filter(k=>!['home','agent'].includes(k)).map(k=>opt(k,pages[k],target||(page==='home'?'idea':page))).join('')}</select></label>`,'添加任务',d=>change('task',d));
 }
 function guided(){
  openDialog('对照设计向导',`<form class="stack" id="guide"><div class="note">${esc(p.question)}</div>

@@ -7,3 +7,6 @@ __pycache__/
 local-models.json
 preview.html
 exports/
+.tryce-runtime/
+local-compute.json
+.agent-work/

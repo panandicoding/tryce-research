@@ -11,6 +11,7 @@ from xml.etree import ElementTree
 from pathlib import Path
 from experiment import Lab
 from workspace import Workspace, Conflict
+from research_agent import Agent
 
 ROOT=Path(__file__).resolve().parent
 DEMO_QUESTION="模型的推理错误，究竟是取错数，还是算错数？"
@@ -140,16 +141,17 @@ def obj(s):
     if not isinstance(v,dict):raise ValueError('模型未返回 JSON 对象')
     return v
 def model_request(p,system,payload):
+    tokens,seconds=(6144,180) if p.get("research_job") else (2000,65)
     messages=[{'role':'user','content':json.dumps(payload,ensure_ascii=False)}]
     if p['kind']=='anthropic':
-        x=request(p['base']+'/messages',{'model':p['model'],'system':system,'max_tokens':2000,'messages':messages},
-            {'x-api-key':p['key'],'anthropic-version':'2023-06-01'},timeout=65)
+        x=request(p['base']+'/messages',{'model':p['model'],'system':system,'max_tokens':tokens,'messages':messages},
+            {'x-api-key':p['key'],'anthropic-version':'2023-06-01'},timeout=seconds)
         raw=''.join(e.get('text','') for e in x['content'] if e.get('type')=='text')
         usage=x.get('usage') or {}
     else:
         x=request(p['base']+'/chat/completions',{'model':p['model'],'messages':[{'role':'system','content':system},*messages],
-            ('max_completion_tokens' if p['provider']=='openai' else 'max_tokens'):2000},
-            {'Authorization':'Bearer '+p['key']} if p['key'] else {},timeout=65)
+            ('max_completion_tokens' if p['provider']=='openai' else 'max_tokens'):tokens},
+            {'Authorization':'Bearer '+p['key']} if p['key'] else {},timeout=seconds)
         raw=x['choices'][0]['message']['content'];usage=x.get('usage') or {}
     return obj(raw),{'reported_model':x.get('model'),'input':usage.get('input_tokens',usage.get('prompt_tokens')),'output':usage.get('output_tokens',usage.get('completion_tokens'))}
 DEMO_QUERIES = ("如何区分取数错误与计算错误？", "如何控制顺序差异和复验范围？",
@@ -735,6 +737,7 @@ class Atlas:
         self.db.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, updated TEXT, data TEXT)')
         self.lab=Lab(self.db,self.lock)
         self.workspace=Workspace(self,case_sources()[0])
+        self.agent=Agent(self,lambda *a,**k:sources(*a,**k))
         for st in self.list():
             was_running = st['status']=='running'
             if was_running:
@@ -1067,10 +1070,12 @@ def serve(atlas,port):
                 if post:
                     if not self.headers.get('Content-Type','').startswith('application/json'):return self.send(415,{'error':'需要 JSON'})
                     n=int(self.headers.get('Content-Length','0'))
-                    limit=(16000000 if path.endswith('/docx') else 2000000) if path.startswith('/api/projects/') else 18000
+                    limit=(16000000 if path.endswith('/docx') else 2000000) if path.startswith(('/api/projects/','/api/agent')) else 18000
                     if not 0<n<limit:return self.send(400,{'error':'无效请求大小'})
                     d=json.loads(self.rfile.read(n))
                     if not isinstance(d,dict):raise ValueError('需要 JSON 对象')
+                m=re.fullmatch(r'/api/agent(?:/([0-9a-f]{32})/(pause|stop|resume|step|apply|finish))?',path)
+                if m:return atlas.agent.api(*m.groups(),d if post else None,self.send)
                 m=re.fullmatch(r'/api/projects(?:/([0-9a-f]{32})(?:/([A-Za-z0-9.]+))?)?',path)
                 if m:return atlas.workspace.api(*m.groups(),d if post else None,self.send)
                 if path=='/api/experiments':
@@ -1083,7 +1088,7 @@ def serve(atlas,port):
                         return self.send(200,atlas.lab.get(i),extra={'Content-Disposition':f'attachment; filename="experiment-{i[:8]}.json"'})
                     if not post and not a:return self.send(200,atlas.lab.get(i))
                 if path=='/api/runs':return self.send(201,atlas.create(d)) if post else self.send(200,[{k:s[k] for k in ('id','question','status','mode','updated')} for s in atlas.list()])
-                if path=='/api/config' and not post:return self.send(200,{'version':'0.69','models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
+                if path=='/api/config' and not post:return self.send(200,{'version':'0.70','agent':atlas.agent.config(),'models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
                 m=re.fullmatch(r'/api/runs/([0-9a-f]{32})(?:/(continue|resume|stop|md|json))?',path)
                 if m:
                     i,a=m.groups()
@@ -1096,6 +1101,7 @@ def serve(atlas,port):
                         if not a:return self.send(200,s)
                 assets={'/literature':('index.html','text/html'),'/style.css':('style.css','text/css'),'/app.js':('app.js','text/javascript'),
                         '/':('workspace.html','text/html'),'/workspace.css':('workspace.css','text/css'),
+                        '/agent.js':('agent.js','text/javascript'),'/agent.css':('agent.css','text/css'),
                         '/flow.js':('flow.js','text/javascript'),'/flow.css':('flow.css','text/css'),
                         '/workspace.js':('workspace.js','text/javascript'),'/editor.js':('editor.js','text/javascript')}
                 assets.update({'/lab':('experiment.html','text/html'),'/experiment.css':('experiment.css','text/css'),

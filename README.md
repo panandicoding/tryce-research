@@ -1,83 +1,83 @@
 <div align="center">
 
-<img src="docs/assets/tryce.svg" width="68" alt="Tryce Research compass">
+<img src="docs/assets/tryce.svg" width="68" alt="Tryce Research">
 
 # Tryce Research
 
-**An end-to-end research workspace, from the first idea to a finished manuscript.**<br>
-从选题、文献调研和实验，到绘图、论文写作、双语精修与交付。
+**Give the agent a research direction. Inspect each experiment. Finish the paper in two languages.**
 
-**v0.69**　·　Python 3.10+　·　Standard library only　·　[MIT](LICENSE)
+**输入研究方向，让 Agent 查文献、设计并迭代实验、出图和写双语稿。你随时可以接手。**
 
-[Quick start · 快速启动](#start)　·　[中文指南](docs/WORKSPACE_ZH.md)　·　[English guide](docs/WORKSPACE_EN.md)　·　[Changelog](CHANGELOG.md)
+**v0.70**　·　Local workspace　·　CPU / CUDA / SSH / Kaggle　·　[MIT](LICENSE)
+
+[快速启动 · Get started](#start)　·　[中文指南](docs/AUTO_RESEARCH_ZH.md)　·　[English guide](docs/AUTO_RESEARCH_EN.md)　·　[Changelog](CHANGELOG.md)
 
 </div>
 
-![Research plan, experiments, figures and paper progress · 研究计划与稿件进度](docs/assets/workspace.jpg)
-
-Start with a question, a dataset or a draft. **Empirical studies** include experimental design, local training and analysis. **Literature reviews** have their own study matrix, inclusion criteria and synthesis sections.
-
-输入一个问题就能开题，也可以直接带着数据或初稿开始。**实证研究**支持制定方案、运行实验和自动出图。**文献综述**按主题比较论文，单独组织纳入标准和研究综合。工作台根据项目已有材料提示下一步。
+![Auto Research 输入研究方向，选择模型和实验节点 · Start with a research direction](docs/assets/autopilot.jpg)
 
 <a name="start"></a>
 
-## Quick start · 快速启动
+## 快速启动 · Get started
 
-[Download ZIP · 下载源码](https://github.com/panandicoding/tryce-research/archive/refs/heads/main.zip) or clone the repository. 下载后先解压，或运行以下命令。
+[下载源码 ZIP · Source ZIP](https://github.com/panandicoding/tryce-research/archive/refs/heads/main.zip)　或克隆仓库。解压后在项目目录运行。Run the commands from the extracted or cloned directory.
 
 ```sh
 git clone https://github.com/panandicoding/tryce-research.git
 cd tryce-research
 ```
 
-| Platform · 系统 | Run from the project directory · 在项目目录启动 |
-| --- | --- |
-| Windows | `py -3 launch.py` 或双击 `启动 Tryce Research.bat` |
-| macOS / Linux | `python3 launch.py` |
-
-Open [127.0.0.1:8765](http://127.0.0.1:8765/) if the browser does not open automatically. Keep the terminal running. The interface is in Chinese. The demo works offline without an API key.
-
-启动后保持终端运行，浏览器会自动打开[本机工作台](http://127.0.0.1:8765/)。无需安装第三方依赖。首次打开即可离线体验，自己的数据请放入「新建项目」。
-
-## From idea to paper · 开始一项研究
-
-| Stage | 操作 | What happens next |
+| 系统 / Platform | 安装实验沙箱 / Install the CPU runtime | 启动 / Launch |
 | --- | --- | --- |
-| 01　Idea | 在对照设计向导中设置基线、比较条件、指标与控制变量。 | Compare hypotheses and choose one for your protocol. |
-| 02　Literature | 检索并勾选论文，按主题、方法、发现和局限整理。 | Group findings by theme and bring them into your draft. |
-| 03　Design | 保存数据来源、实验步骤、条件和停止标准。 | Keep the original hypothesis with each design. |
-| 04　Experiments | 训练文本分类器、批量运行自己的 Python 脚本，或导入 CSV。 | Compare trials, paired predictions or grouped measurements. |
-| 05　Figures | 自动出图，调整图形与误差线，导出 SVG 或 PNG。 | Link each figure to its data and insert it into the paper. |
-| 06　Writing | 从材料组装初稿或导入 Markdown，按节编辑和恢复历史版本。 | Draft empty sections while retaining existing text. |
-| 07　Bilingual editing | 对照中英稿件，检查数字、术语与引用，按节采纳建议。 | Translate missing sections and review edits side by side. |
-| 08　Review & delivery | 把审稿意见变成返修任务，导出 Word、打印稿或项目包。 | Share the manuscript separately from raw data and revision history. |
+| Windows | `py -3 -m pip install --target .tryce-runtime -r requirements-agent.txt` | `py -3 launch.py` |
+| macOS / Linux | `python3 -m pip install --target .tryce-runtime -r requirements-agent.txt` | `python3 launch.py` |
 
-## Run an experiment · 跑通一次实验
+**完整模式**　使用 Python 3.11+，准备已登录的 Codex CLI 或[配置模型](docs/AUTO_RESEARCH_ZH.md#model)。打开 [Auto Research](http://127.0.0.1:8765/#agent)，填入研究方向，点击「启动自主研究」。默认本机 CPU、三轮实验。可选上传 CSV 或[配置 GPU](docs/AUTO_RESEARCH_ZH.md#gpu)。
 
-Choose **新建项目** and enter a research question. Open **运行与分析 → 新建实验 → 文本分类训练 → 填入合成示例**. Keep both output options selected, then click **运行并保存**. The local trainer compares six classifiers with a majority baseline by default, selects on the development set, and reports held-out accuracy separately.
+**Full agent**　Use Python 3.11+ with a signed-in Codex CLI or [configure a model](docs/AUTO_RESEARCH_EN.md#model). Open [Auto Research](http://127.0.0.1:8765/#agent), type a direction in English or Chinese and press **启动自主研究**. The default is three rounds on the local CPU. Optionally attach a CSV or [select a GPU](docs/AUTO_RESEARCH_EN.md#gpu). The interface uses Chinese labels.
 
-新建实证研究，打开「运行与分析 → 新建实验 → 文本分类训练 → 填入合成示例」，保留自动出图和追加双语结果，点击「运行并保存」。图中是开发集表现，留出集表现单独写入结果段。下图使用 14 条合成短句演示操作，不能用来判断模型的实际能力。
+**无需模型试用 / Try without a model**　用 Python 3.10+ 直接启动，选择「轻量模式 · 文献检索基准」。输入 `long context retrieval`，联网检索后自动比较标题与摘要的匹配方法。轻量模式仅运行内置算法，使用模板写稿。The built-in benchmark needs internet access for paper search. It uses a fixed retrieval task and report templates. The manual workspace and demo also work offline.
 
-![Local training and development accuracy · 训练与开发集选优](docs/assets/training.jpg)
+## 从方向到稿件 · How the agent works
 
-**Bring your own code**　Use [the Python runner](run_study.py) with a trusted local script and the condition grid from your protocol. Try the [working example](examples/trial_example.py) or [grouped CSV](examples/context-position.csv).
+| 阶段 | 自动执行 | What you can change |
+| --- | --- | --- |
+| 调研 · Literature | 将方向拆成检索词，检索、去重，保存摘要和来源。 | Refine queries and choose the evidence. |
+| 假设 · Idea | 从摘要提出可检验的预测和竞争解释。 | Inspect the evidence and edit the hypothesis. |
+| 设计 · Design | 确定数据、基线、指标方向与判定标准。 | Supply your own CSV or revise the protocol. |
+| 编程 · Code | 编写 Python，首轮成功后锁定评估函数。 | Inspect the program and edit the prediction method. |
+| 迭代 · Experiments | 三个固定种子重复计分，依据实测反馈继续改进，保留失败与负结果。 | Pause, run one step, change the round budget or end early. |
+| 绘图 · Figures | 生成均值和标准差图，关联实验、数据与结果段。 | Edit charts and export SVG or PNG. |
+| 论文 · Manuscript | 写七节中英文初稿，按节精修，检查引文和数字。 | Edit either language and restore prior versions. |
+| 交付 · Review | 整理稿件、参考文献、图表和复查包。 | Verify claims and export Word, Markdown, print views or ZIP. |
 
-**接入自己的实验**　在「实验设计」选择 Python 批量实验，保存后复制本项目的命令在终端运行。支持按条件和种子重复，完成后自动回传结果。[中文操作说明](docs/WORKSPACE_ZH.md#runner) · [Runner guide](docs/WORKSPACE_EN.md#runner)
+![实测检索基准，第二轮保留，第三轮淘汰 · Measured scores and decisions](docs/assets/iterations.jpg)
 
-## Write and deliver · 写作与交付
+这次轻量模式实测检索到 12 篇论文，11 篇带摘要。用部分标题检索原摘要，平均倒数排名从 0.762856 提升至 0.979798，第三轮回落至 0.930303。保留第二轮，三轮程序和结果均可复查。
 
-Click **查看结果段** to see the bilingual result. Open **全文起草** to preview the remaining sections. In **双语精修**, review edits before accepting them. The screenshot shows a manually edited English draft alongside the generated Chinese result.
+In this live benchmark, the agent ranked the paired abstract for each partial title. Round 2 gave the highest mean reciprocal rank across three seeds on 11 candidate abstracts. The result describes this sample only. Search results change over time.
 
-点击「查看结果段」打开中英文结果，在「全文起草」中检查其他章节。已有初稿可从「论文写作 → 导入稿件」继续。下图在自动生成的结果上手动修改了英文，便于试用精简建议。
+## 随时介入 · Stay in control
 
-![Bilingual editing with linked experimental results · 双语精修](docs/assets/author.jpg)
+设置阶段检查点，或在运行中点「暂停并调整」。暂停后可以修改下一步、补充指导、单步执行或接手写作。程序重启后，未完成的任务等待手动恢复。
 
-**Export · 导出**　Choose Chinese, English or both for an editable Word manuscript with cited figures and references. Use the complete ZIP for a research handoff. Word files retain the internal experiment and figure labels.
+Set checkpoints before starting, or choose **暂停并调整** while the agent is running. Resume from the task history after a restart. Requests already sent may incur charges. Submitted Kaggle jobs can continue after a local stop.
 
-可编辑 Word 稿包含所选语言的正文、引用图表和参考文献，保留项目内编号。打印预览可另存 PDF。完整 ZIP 包含历史版本、原始 CSV 和笔记，分享前请检查。
+<details>
+<summary>查看人工介入界面 · Inspect the controls</summary>
 
-**Local by default · 本机优先**　Data live in `atlas.sqlite3`. Live searches send queries to scholarly indexes. AI ideation, translation, drafting, polishing and review require a configured model. Review the content and possible charges before sending.
+![人工调整与检查点 · Intervention and checkpoints](docs/assets/intervene.jpg)
 
-本地建项、训练、绘图、组稿、规则精简与导出无需密钥。联网检索会发送检索词。模型辅助功能需要[配置模型](docs/USER_GUIDE.md#models)，外部服务可能计费。自有脚本以当前用户权限运行，仅使用可信代码。
+</details>
 
-[English setup and examples](docs/WORKSPACE_EN.md)　·　[CSV 使用示例](docs/WORKSPACE_ZH.md#csv)　·　[文献复查](docs/USER_GUIDE.md#public-case)　·　[模型设置](docs/USER_GUIDE.md#models)　·　[Tests](docs/USER_GUIDE.md#验证)
+## 数据、算力与边界 · Data and limits
+
+- **材料 / Evidence**　调研基于索引题录和可用摘要。无自有数据时，实验使用摘要或明确标记的模拟数据。Read original papers, audit the code and independently validate results before making claims. Outputs are drafts.
+- **本机 / Local**　项目保存在 `atlas.sqlite3`。完整复查包包含输入数据、代码、历史稿和运行记录。Review the ZIP before sharing. Launching a full task authorizes a sequence of model requests, up to 40 per job.
+- **远程 / Remote**　联网检索会发送检索词。远端模型会收到研究材料。使用远端 GPU 会发送程序和实验输入并消耗额度。Configure compute independently of the research model. Each remote execution target requires explicit consent in the task form.
+
+### 手动工作台 · Manual workspace
+
+也可以直接新建实证研究或文献综述，带入已有草稿、训练数据或可信脚本。Start at any stage with existing notes, code or a manuscript.
+
+[工作台中文手册](docs/WORKSPACE_ZH.md)　·　[Workspace guide](docs/WORKSPACE_EN.md)　·　[Example CSV](examples/context-position.csv)　·　[Python runner](run_study.py)　·　[Tests](docs/USER_GUIDE.md#验证)

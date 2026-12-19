@@ -4,6 +4,8 @@
 
 Tryce keeps a research question, the passages you select, measurements, charts and bilingual manuscript sections in one local project. The interface uses Chinese labels. This guide pairs them with English instructions so you can follow the workflow without translating the interface.
 
+To start from one research direction, see the [Auto Research guide](AUTO_RESEARCH_EN.md). The steps below cover manual workflows.
+
 ## Run locally
 
 Install Python 3.10 or newer. Download and extract the [source ZIP](https://github.com/panandicoding/tryce-research/archive/refs/heads/main.zip) or use Git.

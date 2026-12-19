@@ -1,0 +1,5 @@
+[
+  {"id":"local-cuda","name":"本机 CUDA","kind":"cuda","image":"tryce-torch:local"},
+  {"id":"lab","name":"实验室 GPU","kind":"ssh","host":"my-gpu","image":"tryce-torch:local"},
+  {"id":"kaggle","name":"Kaggle T4","kind":"kaggle","owner":"yourusername"}
+]

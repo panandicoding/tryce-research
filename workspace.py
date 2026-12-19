@@ -430,6 +430,16 @@ def bundle(p,atlas):
         z.writestr("review.html",reader(p,checks(p)))
         z.writestr("terms.csv",terms_csv(p["terms"]))
         z.writestr("project.json",dump(p))
+        if "agent" in p:
+            from agent_compute import program, SEEDS
+            a=p["agent"]
+            z.writestr("agent/record.json",dump({k:v for k,v in a.items() if k!="data"}))
+            z.writestr("agent/data.json",dump(a["data"]))
+            z.writestr("agent/README.txt","Generated code. Review before running in isolation.\n"
+                        +f"Seeds {SEEDS}. Programs include their input data.\n"
+                        +"CPU programs target wasi-python. CUDA programs require PyTorch.\n")
+            for t in a["trials"]:
+                z.writestr(f'agent/R{t["round"]}.py',program(t["code"],a["data"],a["kind"]!="cpu"))
         z.writestr("review.md","# 复查清单\n\n"+"\n".join("- "+i["text"] for i in checks(p))+
                    "\n\n## 人工评语\n\n"+"\n".join(x["time"]+" "+x["note"] for x in p["reviews"]))
         bib = []
@@ -534,6 +544,9 @@ class Workspace:
         return dict(route="study", venue="", deadline="", tasks=[], protocols=[]) | p
 
     def public(self,p):
+        if "agent" in p:
+            a=p["agent"]
+            p=p|{"agent":{k:v for k,v in a.items() if k!="data"}|{"rows":len(a["data"])}}
         return p | dict(experiments=[{k:v for k,v in e.items() if k!="csv"} | dict(zh=result_text(e),en=result_text(e,True))
                                      for e in p["experiments"]], checks=checks(p))
 
@@ -553,6 +566,8 @@ class Workspace:
                 p = self.get(ident)
                 if p["rev"] != d.get("rev"):
                     raise Conflict("项目已在其他页面更新。请复制当前编辑内容，再刷新页面。")
+                if p.get("agent",{}).get("status") in ("running","pausing"):
+                    raise Conflict("请先暂停 Auto Research，再修改项目。")
                 event = edit(p,action,d,self.atlas)
                 p["rev"] += 1
                 p["updated"] = now()

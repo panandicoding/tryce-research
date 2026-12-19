@@ -1,0 +1,3 @@
+# CPython 3.11+ host. Installed separately from the standard library workspace.
+wasi-python==0.1.8
+wasmtime==51.0.0

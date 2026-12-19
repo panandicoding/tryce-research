@@ -2,12 +2,21 @@
 
 [项目首页 · Home](README.md)　·　[中文指南](docs/WORKSPACE_ZH.md)　·　[English guide](docs/WORKSPACE_EN.md)
 
+## v0.70 · Auto Research
+
+- 从研究方向创建独立任务，联网调研、构思假设、设计实验、编写程序、按结果迭代、绘图和双语写作。
+- 增加本机 WebAssembly、CUDA 容器、SSH 远程容器与 Kaggle T4。可暂停、单步、调整方案或接管稿件，支持重启恢复和完整复查包。
+- Added a checkpointed research agent, model-free retrieval benchmark, three-seed comparisons, a fixed evaluator after baseline, bilingual revision safeguards and per-round code export.
+- [中文操作说明](docs/AUTO_RESEARCH_ZH.md) · [English instructions](docs/AUTO_RESEARCH_EN.md)
+
 ## v0.69 · 全流程科研工作台 / End-to-end research workspace
 
 - 新增实证研究与综述两条路线、项目进度、对照设计向导、项目内检索、研究矩阵和独立实验方案。
 - 增加本机文本分类训练和自有 Python 批量实验。结果可自动生成图表并追加到双语稿件。
 - 支持 Markdown 导入、整稿组装、跨章节翻译与精修、审稿返修任务，以及可编辑 Word 和打印稿导出。
 - Added study and review workflows, local training, repeatable Python experiments, automatic charts and bilingual results, manuscript import, batch editing, revision tasks, DOCX output and print views.
+
+- 实机截图 · Screenshots　[项目](docs/assets/workspace.jpg) · [训练](docs/assets/training.jpg) · [写作](docs/assets/author.jpg)
 
 ## v0.68 · 研究项目与双语工作台 / Research workspace
 

@@ -24,8 +24,10 @@ const paths = {
 };
 const icon = name=>`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
 paths.design='M4 4h16v16H4zM4 10h16M10 10v10M7 7h2';
-const pages = {home:'研究工作台',idea:'选题与假设',source:'文献调研',design:'实验设计',experiment:'运行与分析',figure:'图表工作室',write:'论文写作',polish:'双语精修',review:'审稿与交付'};
+paths.agent='M3 12h4l3-8 4 16 3-8h4M19 2v5m-2.5-2.5h5';
+const pages = {home:'研究工作台',agent:'Auto Research',idea:'选题与假设',source:'文献调研',design:'实验设计',experiment:'运行与分析',figure:'图表工作室',write:'论文写作',polish:'双语精修',review:'审稿与交付'};
 const sub = {
+ agent:'从研究方向开始，自动调研、实验和写作。每个任务使用独立项目。',
  idea:'比较不同的研究方向，选取一个可检验的预测。',source:'检索论文，摘录研究方法、发现与局限，按主题组织综述。',
  design:'把假设拆成实验条件、变量和判断标准。保存方案后可以随时运行。',
  experiment:'从原始文本训练分类器，接入自己的 Python 实验，或直接分析已有数据。',figure:'选择实验，调整图形并导出矢量图。',
@@ -93,6 +95,7 @@ async function lock(fn,target){
  try{await fn()}catch(e){failed(e)}finally{busy=false;if(target)target.disabled=false}
 }
 function go(where,id){
+ newAuto=false;
  if(id?.startsWith('P'))section=id;
  if(id?.startsWith('E')){experimentId=id;currentFig=''}
  if(id?.startsWith('F'))currentFig=id;
@@ -103,6 +106,7 @@ function rail(show){
  $('#rail').classList.toggle('open',show);$('#shade').hidden=!show;
 }
 function render(){
+ clearTimeout(agentTimer);
  rail(false);
  history.replaceState(null,'','/?project='+p.id+'#'+page);
  document.title=pages[page]+' · '+p.title+' · Tryce Research';
@@ -111,11 +115,12 @@ function render(){
  $('#railnav').innerHTML=Object.keys(pages).map(k=>
     (k==='home'?'<div class="railTitle">研究空间</div>':k==='design'?'<div class="railTitle">实验与分析</div>':k==='write'?'<div class="railTitle">撰写与交付</div>':'')+
     `<button class="nav" data-act="go" data-arg="${k}" ${k===page?'aria-current="page"':''}>${icon(k)}${pages[k]}${k==='review'&&p.checks.length?`<span class="badge">${p.checks.length}</span>`:''}</button>`).join('');
- $('#bottom').innerHTML=`${button('模型与设置','settings','sliders','nav')}<div class="local">${icon('save')}本机存储 <small>v0.69</small></div>`;
+ $('#bottom').innerHTML=`${button('模型与设置','settings','sliders','nav')}<div class="local">${icon('save')}本机存储 <small>v0.70</small></div>`;
  $('#top').innerHTML=`<div class="row crumb"><button id="menu" data-act="menu" aria-label="打开菜单">${icon('menu')}</button><span>科研工作台</span>${icon('next')}<b>${pages[page]}</b></div>
  <div class="actions"><span class="saved" id="saved"><i></i>已保存到本机</span>${button('导出','export','export','')}</div>`;
  const actions={
-  home:button('添加任务','task','plus')+button('新建项目','new','folder','primary'),
+  home:button('添加任务','task','plus')+button('Auto Research','go','agent','primary','agent'),
+  agent:(p.agent?button('新建任务','newAuto','plus','primary'):'')+button('任务记录','autoHistory','clock'),
   design:button('新建方案','protocol','plus','primary'),
   write:button('导入稿件','import','folder')+button('全文起草','draftAll','layers','primary'),
   polish:button('全文精修','batchPolish','polish','primary'),
@@ -125,8 +130,9 @@ function render(){
   figure:button('新建图表','newFig','plus'),review:button('AI 审稿','ai','ai','','critique')+button('导出稿件','export','export','primary')
  };
  $('#main').innerHTML=`<div class="intro"><div><div class="headline"><h1>${esc(page==='home'?p.title:pages[page])}</h1>${page==='home'?`<button data-act="meta" aria-label="编辑项目" class="square plain">${icon('write')}</button>${p.demo?tag('演示项目','gold'):''}`:''}</div><p>${esc(page==='home'?(p.question===p.title?(survey()?'文献综述':'实证研究')+' · '+(p.venue||'自主选题'):p.question):sub[page])}</p></div><div class="actions">${actions[page]||''}</div></div><div id="body"></div>`;
- const draw={home:overview,design:designs,idea:ideas,source:sources,experiment:experiments,figure:figures,write:editor,polish:editor,review:review};
+ const draw={agent:showAgent,home:overview,design:designs,idea:ideas,source:sources,experiment:experiments,figure:figures,write:editor,polish:editor,review:review};
  draw[page]();
+ if(p.agent&&page!=='agent')agentNotice();
 }
 function empty(ic,title,desc,btn){
  return `<div class="empty">${icon(ic)}<h3>${esc(title)}</h3><p>${esc(desc)}</p><div class="actions">${btn}</div></div>`;
@@ -256,7 +262,7 @@ function exportDialog(){
  <a class="btn" target="_blank" rel="noopener" href="${ep()}/reader">${icon('source')}打开图文复查稿 · 可打印为 PDF</a>
  <a class="btn primary" download href="${ep()}/zip">${icon('export')}完整复查包 · ZIP</a>
  ${button('另存到本机 exports 文件夹','archive','folder')}<div id="archivePath" hidden class="note"></div>
- <small>含中英稿件、图文复查稿、图表、原始 CSV、BibTeX、术语表、复查意见、项目 JSON 与关联文献报告。含历史稿、实验备注和原始数据，请检查后再分享。</small>
+ <small>含中英稿件、图文复查稿、图表、原始 CSV、BibTeX、术语表、复查意见、项目 JSON 与关联文献报告。含历史稿、实验备注和原始数据，请检查后再分享。${p.agent?'自动研究包内的 Python 程序含输入数据，运行前请审查并使用隔离环境。':''}</small>
  ${['both','zh','en'].map((k,i)=>`<a class="btn" download href="${ep()}/${k}">${icon('write')}${['双语对照','中文','English'][i]} · Markdown</a>`).join('')}</div>`);
 }
 
@@ -265,6 +271,7 @@ function settings(){
  <label>项目辅助模型<select id="modelChoice">${opt('','仅使用本地规则',modelId)}${config.models.filter(m=>m.ready).map(m=>opt(m.id,m.name+' · '+m.model,modelId)).join('')}</select></label>
  <p>文献研究可以分别指定规划、综合和评审模型。${config.models.length?'':'尚未配置模型。'}</p>
  ${config.models.map(m=>`<div class="line">${esc(m.name)} · ${esc(m.model)} ${tag(m.ready?'可用':'缺少密钥')}</div>`).join('')}
+ <details><summary>Auto Research 模型与算力</summary><p>${config.agent.codex?'检测到 Codex CLI，启动前请确认已登录。':'可安装并登录 Codex CLI，或添加兼容模型。'} 本机 CPU 使用 requirements-agent.txt，GPU 节点请参考 compute.example.json 和 docs/AUTO_RESEARCH_ZH.md。</p></details>
  <details open><summary>接入本地或兼容模型</summary><p>参考项目中的 models.example.json，将模型列表写入 local-models.json，使用启动器重新启动。也可以直接设置 ATLAS_MODELS 环境变量。只写密钥环境变量名，不要粘贴密钥。</p></details>
  <div class="line"><a href="${lit()}">文献研究 ${icon('link')}</a><a href="/lab?project=${p.id}">合成实验室 ${icon('link')}</a></div>${button('完成','close','','primary')}</div>`);
  $('#modelChoice').onchange=e=>{modelId=e.target.value};
@@ -324,7 +331,7 @@ async function dispatch(act,id){
  case 'cite':return cite(id);
  case 'issue':return go(...id.split(','));
  case 'review':return form('保存复查意见',area('note','指出问题、修改理由或后续实验','',6,4000),'记录意见',d=>change('review',d));
- default:return flowAction(act,id);
+ default:return autoAction(act,id);
  }
 }
 document.addEventListener('click',ev=>{
@@ -346,7 +353,7 @@ async function init(){
  const id=url.searchParams.get('project')||projects[0].id;
  if(!elBy(projects,id))throw Error('未找到项目，请从左上角返回首页。');
  p=await api('/api/projects/'+id);
- go(url.hash.slice(1));
+ go(url.hash.slice(1)||(p.agent?'agent':'home'));
  const attach=url.searchParams.get('attach');
  if(attach&&page==='source')await runs(attach);
 }

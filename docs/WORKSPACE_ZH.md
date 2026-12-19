@@ -2,6 +2,8 @@
 
 [项目首页](../README.md) · [English guide](WORKSPACE_EN.md) · [示例 CSV](../examples/context-position.csv) · [模型配置](USER_GUIDE.md#models)
 
+只想提供一个研究方向时，先看 [Auto Research 指南](AUTO_RESEARCH_ZH.md)。下文介绍如何手动操作各个阶段。
+
 ## 从研究问题、数据或初稿开始
 
 在项目根目录运行 `python launch.py`，打开[本机工作台](http://127.0.0.1:8765/)。点击「新建项目」，只填研究问题就能创建计划。项目名、目标刊会、截止日期可在首页标题旁编辑。
