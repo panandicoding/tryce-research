@@ -12,9 +12,9 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 | --- | --- |
 | `py atlas.py` | `python3 atlas.py` |
 
-打开 [本地工作台](http://127.0.0.1:8765/)，点击 **打开公开论文案例**。案例无需联网、模型或密钥。查看外部论文链接时才需要联网。
+打开 [本地工作台](http://127.0.0.1:8765/) 进入项目概览。选题、实验、绘图和双语写作见[全流程指南](WORKSPACE_ZH.md)。进入 [文献研究](http://127.0.0.1:8765/literature)，点击 **打开公开论文案例**。案例无需联网、模型或密钥。查看外部论文链接时才需要联网。
 
-**Try it:** Run the command above, open the local workspace and choose **打开公开论文案例**. Confirm S1, then compare the source passage with the two drafts. Open the exported Markdown without Tryce: the revised claim comes first, and the rejected draft is labeled separately at the end. The paper is real. The review is scripted, and the proposed comparison for Q2 has not been run.
+**Try it:** Run the command above, open the [literature page](http://127.0.0.1:8765/literature) and choose **打开公开论文案例**. Confirm S1, then compare the source passage with the two drafts. Open the exported Markdown without Tryce: the revised claim comes first, and the rejected draft is labeled separately at the end. The paper is real. The review is scripted, and the proposed comparison for Q2 has not been run.
 
 ### 只看案例：生成单文件预览
 
@@ -28,7 +28,7 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 
 <a name="public-case"></a>
 
-## v0.7：公开论文案例
+## 公开论文案例
 
 **“通常”能不能写成“总是”？** Liu 等人在长上下文研究中讨论了关键信息的位置与模型表现。Tryce 用同一段摘要展示：引文可以一字不差，结论仍可能说得太满。
 
@@ -41,7 +41,7 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 
 <a name="review-export"></a>
 
-## v0.8：复查导出报告
+## 复查导出报告
 
 只打开刚才下载的 Markdown，先不要看工作台。试着回答四个问题：
 
@@ -50,11 +50,11 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 - **为什么改？** 读针对初稿 `v1` 的评审意见 R1，再看末尾单列的旧说法 `v1.1`。`v1.1` 和 `v2.1` 是完整记录中各版的第一条主张；R1 未评审修订稿。旧说法不能当作当前结论引用。
 - **下一步查什么？** 回到 Q2，找出[建议的对照](#q2-comparison)。哪些条件要保持不变？要比较什么？
 
-这个版式只用于已完成、证据和修订记录与固定版本一致的公开论文案例。更新本地服务后，可以重新导出已完成的 v0.7 案例；之前下载的文件不会自动变化。正式检索和合成演示的报告格式不变。「完整记录 · JSON ↓」仍保留完整记录，便于核对 `coverage.rows`、`provenance.versions` 和 `provenance.review`，不是可导回工作台的任务包。
+这个版式只用于已完成、证据和修订记录与固定版本一致的公开论文案例。更新本地服务后，可以重新导出已完成的案例；之前下载的文件不会自动变化。正式检索和合成演示的报告格式不变。「完整记录 · JSON ↓」仍保留完整记录，便于核对 `coverage.rows`、`provenance.versions` 和 `provenance.review`，不是可导回工作台的任务包。
 
 <a name="q2-comparison"></a>
 
-## v0.9：下一步查什么
+## 下一步查什么
 
 **Q2 仍未回答。** 在「证据库」或「研究报告」展开「案例覆盖」，找到「什么证据能回答 Q2？」。导出的 Markdown 里也有同一条建议：
 
@@ -64,9 +64,7 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 
 ### 合成演示 · 两个缺口，两种原因
 
-下图是 v0.5 的合成示例，和上面的公开论文案例不同。新建研究，点击 **填入演示题 → 启动研究**，在证据库取消勾选 **S2 和 S4**。第二项曾命中两条来源，但都被你排除了；第三项在本次保留结果中没有匹配。重新勾选 S2，看看哪一行发生变化。
-
-![Tryce Research v0.5 离线演示：Q1 有已选摘要，Q2 的来源均已排除，Q3 在保留结果中无匹配](assets/coverage-v0.5.png)
+在文献研究页可以用合成材料观察两种证据缺口。新建研究，点击 **填入演示题 → 启动研究**，在证据库取消勾选 **S2 和 S4**。第二项曾命中两条来源，但都被你排除了；第三项在本次保留结果中没有匹配。重新勾选 S2，看看哪一行发生变化。
 
 确认所选来源后，进入 **研究报告 → 评审溯源** 对照两个版本。检索命中不代表相关，逐字引文也不能证明结论成立。
 
@@ -85,7 +83,7 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 
 两种文件都可能包含研究问题、检索式、旧稿、评审意见和模型调用记录。下载只保存到本机，不会自动发送或脱敏。转发前请打开文件，检查这些内容和摘要的分享权限。
 
-## v0.6：恢复评审
+## 恢复评审
 
 当配置的评审模型失败、返回不兼容的回复，或服务中断而无法确认请求结果时，打开 **评审溯源** 查看原因和调用编号。核对后可单独重试评审，不必重新规划、检索、筛选或生成初稿。重试可能触发原流程允许的一次修订；如果模型给不出可用评审，不会虚构修订稿。
 
@@ -94,7 +92,7 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 - 重试使用当前配置中与原评审同名的配置项，并检查供应商类型及请求模型一致。不会保留或比较旧地址和密钥；如果你改过它们，请先核对再继续。
 - JSON 中保留各次调用；之前已有的结构化检查结果可在 `review_history` 中复查。
 
-## v0.5：检索覆盖
+## 检索覆盖
 
 在 **证据库** 或 **研究报告** 中展开 **检索覆盖**，查看每条检索式对应的已选摘要、仅有题录的已选来源，以及排除的来源。修改勾选时可预览覆盖变化；筛选列表本身不是排除操作。切换研究后再回到同一确认步骤，可在当前标签页接着选。未确认的选择不写入数据库，也不会在标签页间同步；刷新或停止后，以已保存的选择为准。确认并继续后，报告与 JSON 才反映此次选择。离线预览刷新会清空该页的所有运行记录。
 
@@ -104,7 +102,7 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 - **字段**：单次运行及 JSON 导出的 `coverage.rows` 按检索式顺序列出 `abstract_ids`、`metadata_ids`、`excluded_ids`。行状态依次区分 `available`（有已选摘要）、`metadata_only`（已选仅题录）、`excluded`（全部未选）、`unknown`（归属不明）与 `no_match`（本次保留结果无匹配）。
 - **缺失信息**：顶层 `coverage.status` 的 `available / partial / unavailable` 仅说明检索归属记录是否完整，不是研究证据评级。`unmapped_ids` 单列归属不明的来源。旧记录没有 `coverage` 时不补造映射。若检索服务失败，应另查告警，不能从空结果推断不存在相关研究。
 
-## v0.4：评审溯源
+## 评审溯源
 
 在 **研究报告 → 查看评审与版本** 或 **评审溯源** 中，先看评审意见，再核对初稿和修订稿的来源编号与摘要片段。演示模式会用同一段合成材料，展示一条过度归因的初稿如何改成更谨慎的说法。它不调用模型，也不是实测结论。
 
@@ -114,6 +112,8 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 - **导出与兼容**：`GET /api/runs/{id}` 与 `/json` 导出中的 `provenance` 包含 `versions`、`current`、`review` 和 `revision`，可按 `actor.call_id` 查 `usage`。Markdown 保留版本、意见及摘要出处。旧记录未保存溯源时不补造历史。导出不附服务地址、密钥配置或原始模型请求，但可能包含研究问题、查询、摘要、旧稿和已被否决的说法，分享前请检查。版本记录是本地快照，不是防篡改日志。
 
 为兼容旧安装，仍沿用 `atlas.py`、`atlas.sqlite3` 和 `ATLAS_MODELS`，无需改名或迁移原有数据。
+
+<a name="models"></a>
 
 ## 多模型：按角色设置，不把密钥放进网页
 
@@ -151,6 +151,8 @@ Bash：先在本地副本中按需填写 [models.example.json](../models.example
 
 ```sh
 python -m unittest discover -s tests -v
+node --check web/workspace.js  # 可选
+node --check web/editor.js  # 可选
 node --check web/app.js  # 可选
 node --check web/experiment.js  # 可选
 python build_preview.py preview.html
@@ -166,7 +168,7 @@ node tests/test_preview.cjs preview.html  # 可选
 
 这是独立的合成决策示例，不参与文献报告，也不能复现案例论文的实验。
 
-启动 Python 服务后，选择 **实验室**，或打开 [本机 /lab](http://127.0.0.1:8765/lab)。可先拖动示例中的费用滑块，再按 **启动实验**。离线单文件预览不含 Python 计算服务。
+启动 Python 服务后，选择 **实验管理 → 合成实验室**，或打开 [本机 /lab](http://127.0.0.1:8765/lab)。可先拖动示例中的费用滑块，再按 **启动实验**。离线单文件预览不含 Python 计算服务。
 
 - **任务**：路线 A 固定得 100；路线 B 等概率得 100 + 差值 ± 波动幅度。若花费成本查明 B 再择优的期望收益严格高于直接决策，则应查看。根据这个规则生成标签。各组中两类各半，按（绝对差值、波动幅度、费用）分组隔离，不让等价题跨集。
 - **搜索**：固定训练集 128 题；开发集 32–256 题（偶数）。以含无关随机票号、不缩放、曼哈顿距离的 1 近邻为基线。优先尝试改变一项设置：票号、缩放、近邻数、距离；邻域耗尽则尝试组合。最多评估 12 个不同候选，基线另计。只有同一开发集答对数严格上升才采纳。每次运行的逐轮改动、配置、误查与漏查数、决策和数据指纹可导出 JSON。
@@ -175,9 +177,9 @@ node tests/test_preview.cjs preview.html  # 可选
 
 可用 `python -c "import experiment as e; print(e.search({}))"` 复算默认开发集结果。不触碰留出集，不写数据库。默认种子 42、开发集 96 题、8 个候选，基线 57/96，最终选择第 5 轮 87/96。接口：`POST /api/experiments` 接受 `{"seed":42,"budget":8,"size":96}`，`GET /api/experiments` 返回最近 100 条摘要；`GET /api/experiments/{id}` 读取记录，后缀 `/json` 为下载；仅在明确确认时 `POST /api/experiments/{id}/holdout` 并传入 `{"confirm":true}`。
 
-## v0.3：双分支对照
+## 双分支对照
 
-进入 **实验室 → 双分支对照**。给两条假设取名、各选一项不同改动，然后启动实验。**名称只是标签**，不会把文字送给模型，也不决定实际改动。导出的 JSON 会保存名称，分享前请检查。
+进入 **实验管理 → 合成实验室 → 双分支对照**。给两条假设取名、各选一项不同改动，然后启动实验。**名称只是标签**，不会把文字送给模型，也不决定实际改动。导出的 JSON 会保存名称，分享前请检查。
 
 例如，要区分「移除无关票号」和「仅缩放特征」的效果，使用以下请求体调用 `POST /api/experiments`：
 

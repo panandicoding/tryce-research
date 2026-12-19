@@ -10,6 +10,7 @@ import argparse, json, os, re, sqlite3, threading, urllib.request, urllib.error,
 from xml.etree import ElementTree
 from pathlib import Path
 from experiment import Lab
+from workspace import Workspace, Conflict
 
 ROOT=Path(__file__).resolve().parent
 DEMO_QUESTION="模型的推理错误，究竟是取错数，还是算错数？"
@@ -34,7 +35,11 @@ def request(url,body=None,headers=None,xml=False,timeout=22):
     req=urllib.request.Request(url,data=None if body is None else json.dumps(body).encode(),
         headers={'User-Agent':'TryceResearch/0.6 (literature research client)','Accept':'application/atom+xml' if xml else 'application/json',**(headers or {}),
                  **({'Content-Type':'application/json'} if body is not None else {})})
-    with urllib.request.build_opener(NoRedirect()).open(req,timeout=timeout) as r:
+    # Keep loopback model traffic local, even with a system-wide HTTP proxy.
+    handlers=[NoRedirect()]
+    if urllib.parse.urlsplit(url).hostname in ('localhost','127.0.0.1','::1'):
+        handlers.append(urllib.request.ProxyHandler({}))
+    with urllib.request.build_opener(*handlers).open(req,timeout=timeout) as r:
         data=r.read(2500001)
         if len(data)>2500000:raise ValueError('返回超出大小上限')
     if xml:
@@ -729,6 +734,7 @@ class Atlas:
         self.providers=provider_table() if providers is None else providers
         self.db.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, updated TEXT, data TEXT)')
         self.lab=Lab(self.db,self.lock)
+        self.workspace=Workspace(self,case_sources()[0])
         for st in self.list():
             was_running = st['status']=='running'
             if was_running:
@@ -745,6 +751,10 @@ class Atlas:
             elif was_running:
                 self.event(st,'服务已重启；可从上一个检查点继续。')
         self.db.commit()
+    def report(self,identifier):
+        return markdown(self.get(identifier))
+    def ask(self,profile,instruction,payload):
+        return model_request(profile,instruction,payload)
     def save(self,s):
         s['updated']=utc()
         with self.lock,self.db:self.db.execute('INSERT OR REPLACE INTO runs VALUES(?,?,?)',(s['id'],s['updated'],json.dumps(s,ensure_ascii=False)))
@@ -766,8 +776,12 @@ class Atlas:
         models=d.get('models',{})
         if not isinstance(models,dict):raise ValueError('模型配置无效')
         models={k:models.get(k,'') for k in ROLES} if mode=='live' else {k:'' for k in ROLES}
-        for v in models.values():
+        expected=d.get('expected_models',{})
+        if not isinstance(expected,dict):raise ValueError('模型配置无效')
+        for role,v in models.items():
             if v and (not isinstance(v,str) or not self.providers.get(v,{}).get('ready')):raise ValueError('有模型尚未配置密钥或不存在。')
+            if v and role in expected and self.providers[v]['model']!=expected[role]:
+                raise ValueError('同名配置的模型已更换，未启动。请刷新后重新选择。')
         s=dict(id=uuid.uuid4().hex,question=question,mode=mode,status='queued',stage=0,created=utc(),
             models=models,model_labels={k:self.providers.get(v,{}).get('model','内置') for k,v in models.items()},
             gate=bool(d.get('gate',True)),events=[],sources=[],selected=[],usage=[],warnings=[],review=[],stopped=False,provenance=empty_trace())
@@ -1053,9 +1067,12 @@ def serve(atlas,port):
                 if post:
                     if not self.headers.get('Content-Type','').startswith('application/json'):return self.send(415,{'error':'需要 JSON'})
                     n=int(self.headers.get('Content-Length','0'))
-                    if not 0<n<18000:return self.send(400,{'error':'无效请求大小'})
+                    limit=2000000 if path.startswith('/api/projects/') else 18000
+                    if not 0<n<limit:return self.send(400,{'error':'无效请求大小'})
                     d=json.loads(self.rfile.read(n))
                     if not isinstance(d,dict):raise ValueError('需要 JSON 对象')
+                m=re.fullmatch(r'/api/projects(?:/([0-9a-f]{32})(?:/([A-Za-z0-9.]+))?)?',path)
+                if m:return atlas.workspace.api(*m.groups(),d if post else None,self.send)
                 if path=='/api/experiments':
                     return self.send(201,atlas.lab.create(d)) if post else self.send(200,atlas.lab.history())
                 m=re.fullmatch(r'/api/experiments/([0-9a-f]{32})(?:/(holdout|json))?',path)
@@ -1077,13 +1094,16 @@ def serve(atlas,port):
                             v=(markdown(s) if a=='md' else json.dumps(s,ensure_ascii=False,indent=2)).encode()
                             return self.send(200,v,'text/markdown; charset=utf-8' if a=='md' else 'application/json; charset=utf-8',{'Content-Disposition':f'attachment; filename="tryce-{i[:8]}.{a}"'})
                         if not a:return self.send(200,s)
-                assets={'/':('index.html','text/html'),'/style.css':('style.css','text/css'),'/app.js':('app.js','text/javascript')}
+                assets={'/literature':('index.html','text/html'),'/style.css':('style.css','text/css'),'/app.js':('app.js','text/javascript'),
+                        '/':('workspace.html','text/html'),'/workspace.css':('workspace.css','text/css'),
+                        '/workspace.js':('workspace.js','text/javascript'),'/editor.js':('editor.js','text/javascript')}
                 assets.update({'/lab':('experiment.html','text/html'),'/experiment.css':('experiment.css','text/css'),
                                '/experiment.js':('experiment.js','text/javascript')})
                 if not post and path in assets:
                     f,t=assets[path];return self.send(200,(ROOT/'web'/f).read_bytes(),t+'; charset=utf-8')
                 return self.send(404,{'error':'找不到该页面'})
             except KeyError:return self.send(404,{'error':'找不到任务'})
+            except Conflict as e:return self.send(409,{'error':str(e)})
             except (TypeError,ValueError) as e:return self.send(400,{'error':str(e)[:180]})
         def do_GET(self):self.handle_api()
         def do_POST(self):self.handle_api(True)

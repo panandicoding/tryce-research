@@ -1,4 +1,17 @@
-# Tryce Research 更新记录
+# Tryce Research · Changelog
+
+[项目首页 · Home](README.md)　·　[中文指南](docs/WORKSPACE_ZH.md)　·　[English guide](docs/WORKSPACE_EN.md)
+
+## v0.68 · 研究项目与双语工作台 / Research workspace
+
+- Added persistent projects with linked hypotheses, selected passages, experiment snapshots, figures and bilingual manuscript sections.
+- Added grouped CSV statistics, paired scoring, fixed-budget threshold search, SVG and PNG export, revision history and an offline review package.
+- Added a Windows launcher and model-change warnings. Local model traffic stays on loopback.
+- 新增[英文使用指南](docs/WORKSPACE_EN.md)、[演示数据](examples/context-position.csv)与当前版本的三张实机截图。
+
+- 新增本机项目首页、Idea、文献导入、实验快照、图表、分章写作、双语修订与复查导出。原版文献页保留在 /literature，合成实验室保留在 /lab。
+- 支持 CSV 分组统计、配对评测和固定预算阈值搜索。图表与实验绑定，稿件可引用来源、实验和图号。复查包包含离线阅读稿和原始数据。
+- 新增同名配置更换模型的启动前提醒，避免回环模型请求走系统代理。Windows 可用启动器打开，原 atlas.sqlite3 继续使用。
 
 ## v0.67 · Markdown 说明达到调用上限为何保留初稿
 
@@ -256,10 +269,14 @@
 
 ## v0.11 · 先读结论，再查缺口
 
+[查看当时的界面 · Screenshot](docs/assets/public-case-v0.11.png)
+
 - 完成公开论文案例后，「研究报告」先显示修订结论和可点开的 S1 原文节选，再显示展开的「案例覆盖」。Q2 仍标为「本案例未覆盖」。
 - 只调整这一份案例报告的阅读顺序。「证据库」、正式检索、合成演示和导出内容不变。
 
 ## v0.10 · 从一条主张开始复查
+
+[查看当时的界面 · Screenshot](docs/assets/public-case-v0.10.png)
 
 - 项目首页用公开论文案例展示复查路径：核对原文、指出缺口、理解修改，再把报告交给合作者。
 - 详细的[使用指南](docs/USER_GUIDE.md)保留了多模型配置、检索范围、失败恢复、导出字段、验证命令和独立实验室说明。本次调整不改变任务数据和运行流程。
@@ -287,6 +304,8 @@
 - 恢复范围仅限评审，离线演示仍不访问模型服务。
 
 ## v0.5 · 检索覆盖
+
+[查看当时的界面 · Screenshot](docs/assets/coverage-v0.5.png)
 
 - 证据库和报告可按检索式核对已选摘要、仅题录来源和排除项。筛选时预览，确认后保存，JSON 和 Markdown 均保留检索覆盖信息。
 - 多条检索式命中同一来源时，每行保留这个来源一次。归属缺失、已选无摘要、匹配项被排除与本次未保留匹配记录分开显示。旧记录缺少映射时不推断。

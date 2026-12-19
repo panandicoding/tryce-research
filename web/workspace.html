@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tryce Research · 科研工作台</title>
+<link rel="stylesheet" href="/workspace.css">
+<script defer src="/editor.js"></script>
+<script defer src="/workspace.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳至工作区</a>
+<aside id="rail">
+ <a class="brand" href="/">
+  <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+   <rect width="36" height="36" rx="11" fill="#08715f"/>
+   <circle cx="18" cy="18" r="11.5" stroke="#b4e6d4" stroke-width="1.3" fill="none"/>
+   <path fill="white" d="M25.5 8.5 20 20l-9.5 7.5L16 16z"/><path fill="#54c8a1" d="M10.5 27.5 16 16l4 4z"/>
+  </svg>Tryce <span>Research</span>
+ </a>
+ <div id="projectBox"></div>
+ <nav id="railnav" aria-label="项目导航"></nav>
+ <div id="bottom"></div>
+</aside>
+<div id="shade" hidden></div>
+<div id="shell">
+ <header id="top"></header>
+ <main tabindex="-1" id="main"><p>正在读取本机项目…</p></main>
+</div>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

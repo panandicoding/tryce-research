@@ -1,6 +1,8 @@
 'use strict';
 const el = id => document.getElementById(id);
 const path = '/api/experiments';
+const project = new URLSearchParams(location.search).get('project');
+if(/^[0-9a-f]{32}$/.test(project)) document.querySelector('.back').href='/?project='+project+'#experiment';
 const pct = (n,size) => (100*n/size).toFixed(1)+'%';
 const signed = n => (n>0?'+':'')+n;
 const fmt = c => [c.ticket?'含票号':'无票号',c.scaled?'已缩放':'原始尺度','k='+c.k,c.metric].join(' · ');

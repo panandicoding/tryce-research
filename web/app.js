@@ -1,6 +1,9 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const offline = $('#envtag').textContent.includes('OFFLINE');
+const params = offline ? null : new URLSearchParams(location.search);
+const projectId = !offline && /^[a-f0-9]{32}$/.test(params.get('project')) ? params.get('project') : '';
+if(projectId) $('#backProject').href='/?project='+projectId+'#source';
 const statuses = {queued:'排队中',running:'进行中',paused:'等待确认',complete:'已完成',stopped:'已停止',failed:'需要检查',interrupted:'已中断'};
 const stages = [
   ['研究规划','明确问题与检索式'],['文献检索','汇集并去重文献记录'],
@@ -65,7 +68,7 @@ function coverageProjection(record,selected) {
   });
   return {...original,rows};
 }
-let copiedRoutes = {};
+let copiedRoutes = {}, changedModels = {};
 function selectionMode() {
   const live = $('#mode').value === 'live';
   $('#routes').hidden = !live;
@@ -74,7 +77,7 @@ function selectionMode() {
   } else {
     const gate = $('#gate').checked;
     const missing = Object.keys(roles).filter(k=>copiedRoutes[k] && !$('#model-'+k)?.value);
-    const notice = missing.length ? missing.map(k=>roles[k]).join('、')+'未沿用，当前为内置方式。启动前请核对。' : '';
+    const notice = missing.map(k=>roles[k]+(changedModels[k] || '未沿用')+'，当前为内置方式。请重新选择。').join('');
     $('#privacy').textContent = notice + '问题或检索式将发送至学术索引。所选模型可能接收问题和摘要。' +
       (gate ? '确认来源后才会发送摘要。' : '当前将自动纳入来源并继续综合。') +
       (!$('#model-write')?.value ? '未选择综合模型，仅输出原文摘录。' : '');
@@ -189,6 +192,8 @@ function paint(preserveHistoryFocus=true) {
   $('#composer').hidden = !!run;
   $('#output').hidden = !run;
   $('#duplicate').hidden = !run || paperCase;
+  $('#sendProject').hidden = !projectId || run?.status!=='complete' || run.mode==='demo';
+  if(!$('#sendProject').hidden) $('#sendProject').href='/?project='+projectId+'&attach='+run.id+'#source';
   $('#contours').toggleAttribute('hidden',!!run);
   const retry=offline?null:reviewRecovery(run);
   $('#status').textContent = retry && state==='complete'?'已归档 · 内置核对':statuses[state] || '待启动';
@@ -890,12 +895,19 @@ function compose(previous) {
   closeNav();
   run=null; tab='evidence';
   copiedRoutes = previous?.mode==='live' ? {...previous.models} : {};
+  changedModels = {};
   $('#question').value = previous?.question || '';
   $('#mode').value = previous?.mode || 'demo';
   $('#gate').checked = previous?.gate ?? true;
   for(const role of Object.keys(roles)) {
     const sel = $('#model-'+role);
     sel.value = previous?.models?.[role] || '';
+    const prior = previous?.model_labels?.[role];
+    const current = config.models.find(x=>x.id===sel.value);
+    if(current && prior && prior!==current.model){
+      changedModels[role]='同名配置已从 '+prior+' 更换为 '+current.model;
+      sel.value='';
+    }
     if(!sel.value || sel.selectedOptions[0]?.disabled) sel.value='';
   }
   updateCount(); selectionMode(); paint(false);
@@ -954,13 +966,22 @@ $('#composer').onsubmit = e => {
   e.preventDefault();
   const models = {};
   for(const k of Object.keys(roles)) models[k] = $('#model-'+k).value;
-  return createRun({question:$('#question').value,mode:$('#mode').value,gate:$('#gate').checked,models});
+  const expected_models=Object.fromEntries(Object.entries(models).map(([k,v])=>[k,config.models.find(m=>m.id===v)?.model]));
+  return createRun({question:$('#question').value,mode:$('#mode').value,gate:$('#gate').checked,models,expected_models});
 };
 if(offline) $('#storage').textContent = '仅保留至页面关闭或刷新';
 else document.querySelectorAll('[data-live-only]').forEach(x=>x.hidden=false);
 paint();
 configUI();
-api('config').then(x=>{config=x;configUI();fillCaseGap();}).catch(error);
+api('config').then(async x=>{
+  config=x;configUI();fillCaseGap();
+  if(offline) return;
+  if(/^[a-f0-9]{32}$/.test(params.get('run'))) return load(params.get('run'),true);
+  if(projectId){
+    const project=await api('projects/'+projectId);
+    if(!run && !$('#question').value) compose({question:project.question,mode:'live'});
+  }
+}).catch(error);
 refreshHistory().catch(error);
 // Keep controls inert and out of view until the workbench has initialized.
 const startupGate = $('#startupGate');

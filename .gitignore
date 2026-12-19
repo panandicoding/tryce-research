@@ -6,3 +6,4 @@ __pycache__/
 .env.*
 local-models.json
 preview.html
+exports/
