@@ -1,0 +1,54 @@
+.process{margin-bottom:20px;overflow:hidden}
+.track{display:flex;align-items:flex-start;margin:20px auto 22px}
+.milestone{border:none;flex:1;position:relative;flex-direction:column;color:#677974;font-size:13px;font-weight:500;padding:4px 0;gap:8px}
+.milestone:before,.milestone:after{content:"";position:absolute;top:19px;height:2px;background:#e7eceb;width:calc(50% - 19px);left:0}
+.milestone:after{left:auto;right:0}
+.milestone:first-child:before,.milestone:last-child:after{display:none}
+.milestone span{width:32px;height:32px;background:#f4f6f6;border:1px solid #e0e7e5;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:600}
+.milestone.now,.milestone.complete{color:var(--pine);font-weight:600}
+.complete span{background:var(--mint);border-color:transparent}
+.complete:after,.complete:before,.now:before{background:#8dcebb}
+.now span{background:var(--pine);color:white;box-shadow:0 0 0 4px #e4f5ee;border-color:transparent}
+.focus{background:linear-gradient(100deg,#ecf7f2,#f3f9f7);border-radius:10px;padding:16px 20px;color:#095847}
+.focus p{font-size:13px;margin:2px 0 0;color:#45625a}
+.focus div{flex:1;min-width:190px}
+.focus button{flex-direction:row-reverse}
+.cockpit{grid-template-columns:minmax(0,1.9fr) minmax(300px,1fr)}
+.cockpit .chart{margin:8px auto}
+.chapterRow{width:100%;background:none;border:0;border-radius:0;border-top:1px solid #edf1f1;min-height:40px;padding:8px 0;font-size:13px}
+.chapterRow span:first-of-type{margin-left:auto;color:var(--dim);font-size:12px}
+.chapterRow .ico,.quick>.ico{color:#97a9a4;width:15px}
+.resourceList,.launches{margin-top:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.resourceList button{font-size:13px;padding:9px 3px;gap:5px}
+.quick{justify-content:flex-start;text-align:left;gap:15px;padding:15px 18px;border-color:#e1e9e6}
+.quick>.ico{margin-left:auto}
+.quick small{display:block;margin:4px 0 0}
+.todo{display:flex;align-items:center;gap:10px;margin-top:12px}
+.todo button:nth-child(2){text-align:left;flex-direction:column;align-items:flex-start;gap:0}
+.todo .ico{color:var(--pine)}
+.launches{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+.launch{flex-direction:column;align-items:start;text-align:left;gap:4px;padding:16px 14px}
+.launch small{font-size:12px}
+.outputs{margin:13px 0}
+.resultChart{max-height:330px;margin-bottom:20px}
+.lookup{display:flex;gap:10px;align-items:stretch;margin-top:12px}
+.lookup button{flex-shrink:0}
+.hit, .patch{border-top:1px solid var(--line);padding:12px 4px}
+.hit details,.patch details{margin:6px 0;border:none;padding:0;font-size:13px}
+.patch summary{font-weight:400}
+.hit input,.patch input{flex:none}
+.matrix td{white-space:normal;min-width:115px;max-width:255px;vertical-align:top}
+.matrix td:first-child{min-width:175px}
+.matrix td:last-child{min-width:75px}
+hr{border:none;border-top:1px solid var(--line);margin:20px 0}
+#rail .railTitle{margin-top:16px}
+#bottom{padding-top:15px}
+#rail .nav{min-height:38px;padding:8px 13px}
+@media(max-height:840px){.brand{padding-top:15px}#rail .railTitle{margin:11px 9px 5px}#rail .nav{padding:6px 10px;min-height:34px}#bottom{padding-top:8px}.local{margin-top:6px;padding-top:7px}}
+@media(max-width:1120px){.cockpit{grid-template-columns:minmax(0,1.5fr) minmax(270px,1fr)}.milestone{font-size:12px}}
+@media(max-width:740px){.cockpit{grid-template-columns:1fr}.track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 0;margin:14px auto}.milestone:nth-child(4):after,.milestone:nth-child(5):before{display:none}.milestone{font-size:12px}.focus{padding:14px}.launches{grid-template-columns:1fr 1fr}.launch{padding:12px}.process{margin-bottom:14px}.quick{padding:12px;gap:10px}}
+body.paper{color:#182b26;font:17px/1.84 Georgia,"Songti SC","SimSun",serif;max-width:800px;margin:48px auto;padding:0 5%;overflow-wrap:anywhere}
+.paper h1,.paper h2{line-height:1.5;margin:1.6em 0 .6em;break-after:avoid}
+.paper svg{display:block;width:100%;height:auto;break-inside:avoid}
+.paper aside{color:#596a65;font-size:14px;break-before:avoid}
+@media print{body.paper{margin:0;padding:0;font-size:11pt}}

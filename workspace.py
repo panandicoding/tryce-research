@@ -4,7 +4,10 @@ import json
 import re
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+
+import training
+import paper
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -48,11 +51,31 @@ def find(items, ident):
     raise ValueError("未找到对应记录，请刷新后重试。")
 
 
+SURVEY = ["摘要", "引言", "纳入标准", "研究比较", "主题综合", "讨论", "局限与展望"]
+
+
+def metadata(body, p):
+    route = body.get("route", p.get("route", "study"))
+    if route not in ("study", "survey"):
+        raise ValueError("请选择研究类型。")
+    deadline = field(body, "deadline", 10, False) if "deadline" in body else p.get("deadline", "")
+    if deadline:
+        try:
+            date.fromisoformat(deadline)
+        except ValueError:
+            raise ValueError("请检查截止日期。") from None
+    question = field(body, "question", 600)
+    return dict(title=field(body, "title", 90, False) or " ".join(question.split())[:48],
+                question=question, route=route, deadline=deadline,
+                venue=field(body, "venue", 100, False) if "venue" in body else p.get("venue", ""))
+
+
 def project(body):
-    return dict(id=uuid.uuid4().hex, title=field(body,"title",90), question=field(body,"question",600),
+    meta = metadata(body, {})
+    return dict(id=uuid.uuid4().hex, **meta, protocols=[], tasks=[],
                 rev=1, updated=now(), demo=False, ideas=[], active="", sources=[], experiments=[],
                 figures=[], sections=[dict(id=f"P{i+1}", title=t, zh="", en="", history=[])
-                                      for i,t in enumerate(SECTIONS)],
+                                      for i,t in enumerate(SURVEY if meta["route"] == "survey" else SECTIONS)],
                 terms="", events=[], reviews=[])
 
 
@@ -117,10 +140,86 @@ def attach(p, run):
     return f"从检索导入 {count} 条证据"
 
 
+def protocol(p, d):
+    if d.get("mode") not in ("train", "script", "paired", "csv", "sweep"):
+        raise ValueError("选择实验方法。")
+    conditions = [x.strip() for x in field(d, "conditions", 1200).splitlines() if x.strip()]
+    if len(conditions) != len(set(conditions)) or not 1 <= len(conditions) <= 80 or max(map(len, conditions)) > 60:
+        raise ValueError("每行一个不同的条件，最多 80 行，每行不超过 60 字。")
+    repeats = d.get("repeats", 1)
+    if type(repeats) is not int or not 1 <= repeats <= 20 or repeats*len(conditions)>200:
+        raise ValueError("重复次数应为 1–20，合计最多 200 次。")
+    if d["mode"] == "script" and any(x[:1] in "=+@-" for x in conditions):
+        raise ValueError("脚本条件请以文字或数字开头。")
+    return dict(id=f'D{len(p["protocols"])+1}', created=now(), mode=d["mode"],
+                name=field(d,"name",100), metric=field(d,"metric",45) if d["mode"] in ("csv","script") else "准确率 (%)",
+                idea=find(p["ideas"],p["active"]).copy() if p["active"] else {},
+                method=field(d,"method",2000), data=field(d,"data",500), conditions=conditions,
+                repeats=repeats, criterion=field(d,"criterion",500))
+
+
+def follow_up(p, e, d):
+    """Create selected outputs in the same transaction as the measurement."""
+    fig = None
+    if d.get("plot") is True:
+        categorical = e["mode"] in ("train", "paired", "script") or len(e["points"]) == 1
+        sd = any(c["sd"] is not None for pt in e["points"] for c in pt["cells"])
+        label = "开发集" if e["mode"] in ("train","sweep") else "分组均值" if sd else "观测值"
+        fig = figure(p, dict(exp=e["id"], kind="bar" if categorical else "line", errors=sd,
+                             axis=e["axis"][:55], metric=e["metric"], title=e["name"],
+                             caption=f'{e["id"]} · {label} · {e["rows"]} 行输入'+(" · 合成示例" if e["synthetic"] else "")))
+        p["figures"].append(fig)
+    if d.get("write") is True:
+        if p.get("route") == "survey":
+            raise ValueError("综述项目请在主题综合中手动选用实验。")
+        target = find(p["sections"], "P5")
+        ref = f' [{fig["id"]}]' if fig else ""
+        values = {lang: (target[lang]+"\n\n"+result_text(e, lang=="en")+ref).strip() for lang in ("zh","en")}
+        edit(p,"section",dict(values, id="P5",reason="追加实验 "+e["id"]),None)
+    return "完成实验 "+e["id"]+(" · 绘制 "+fig["id"] if fig else "")+(" · 追加双语结果" if d.get("write") is True else "")
+
+
 def edit(p, action, d, atlas):
     if action == "meta":
-        p.update(title=field(d,"title",90), question=field(d,"question",600))
+        values = metadata(d,p)
+        if values["route"] != p.get("route","study"):
+            raise ValueError("现有项目请保留原章节类型。")
+        p.update(values)
         return "编辑项目"
+    if action == "protocol":
+        plan = protocol(p,d)
+        p["protocols"].append(plan)
+        return "保存实验方案 "+plan["id"]
+    if action == "task":
+        target = d.get("target")
+        if target not in ("idea","source","design","experiment","figure","write","polish","review"):
+            raise ValueError("无效的工作阶段。")
+        task = dict(id=f'T{len(p["tasks"])+1}', text=field(d,"text",900), target=target, done=False)
+        p["tasks"].append(task)
+        return "添加任务 "+task["id"]
+    if action == "toggle":
+        task = find(p["tasks"],d.get("id"))
+        task["done"] = not task["done"]
+        return ("完成任务 " if task["done"] else "重新开启任务 ")+task["id"]
+    if action == "annotation":
+        s = find(p["sources"],d.get("id"))
+        if d.get("manual") and not s["quote"]:
+            s["quote"] = field(d,"manual",3000)
+            s["locator"] = field(d,"locator",150,False)
+            s["origin"] += " · 手动补录原文，未自动核对"
+        s.update({k:field(d,k,1500,False) for k in ("method","finding","limit","theme")})
+        return "整理文献 "+s["id"]
+    if action == "batch":
+        entries = d.get("entries")
+        if not isinstance(entries,list) or not 1 <= len(entries) <= 7:
+            raise ValueError("请至少选择一个章节。")
+        seen = set()
+        for entry in entries:
+            if not isinstance(entry,dict) or entry.get("id") in seen:
+                raise ValueError("章节内容无效或重复。")
+            edit(p,"section",entry | {"reason":field(d,"reason",250)},atlas)
+            seen.add(entry["id"])
+        return f"更新 {len(entries)} 个章节"
     if action == "idea":
         obj = dict(title=field(d,"title",120), hypothesis=field(d,"hypothesis",1500),
                    alternative=field(d,"alternative",1000,False), plan=field(d,"plan",2000,False),
@@ -147,15 +246,29 @@ def edit(p, action, d, atlas):
         mode = d.get("mode")
         field(d,"csv",1_500_000)
         raw = d["csv"]
-        m = measure(raw, mode, d.get("budget"), d.get("tasks"))
+        plan = find(p["protocols"],d["protocol"]) if d.get("protocol") else None
+        if plan and mode != plan["mode"]:
+            raise ValueError("实验方式与原方案不一致。")
+        if mode == "script" and not plan:
+            raise ValueError("请选择脚本方案。")
+        m = measure(raw, "csv" if mode=="script" else mode, d.get("budget"), d.get("tasks"))
+        if mode == "script":
+            if (m["axis"]!="condition" or m["series"]!=["score"] or
+                    [pt["x"] for pt in m["points"]] != plan["conditions"] or
+                    any(pt["cells"][0]["n"] != plan["repeats"] for pt in m["points"])):
+                raise ValueError("脚本产出的条件或重复数与原方案不一致。")
+            m["mode"] = mode
         idea = find(p["ideas"], p["active"]).copy() if p["active"] else {}
-        if any(x.get("mode") == "sweep" and x["sha256"] == m["sha256"] for x in p["experiments"]):
+        if plan:
+            idea = plan["idea"].copy()
+            m["protocol"] = plan["id"]
+        if any(x.get("mode") in ("sweep","train") and x["sha256"] == m["sha256"] for x in p["experiments"]):
             raise ValueError("此数据已在本项目评估过留出集，请使用原记录或独立的新数据。")
         m.update(id=f'E{len(p["experiments"])+1}', name=field(d,"name",100), idea=idea, created=now(),
-                 metric="准确率 (%)" if mode!="csv" else field(d,"metric",45),
-                 note=field(d,"note",1500,False), synthetic=p["demo"] or d.get("synthetic") is True or raw==SAMPLE)
+                 metric=plan["metric"] if plan else ("准确率 (%)" if mode!="csv" else field(d,"metric",45)),
+                 note=field(d,"note",1500,False), synthetic=p["demo"] or d.get("synthetic") is True or raw.strip() in (SAMPLE, training.SAMPLE))
         p["experiments"].append(m)
-        return "完成实验 "+m["id"]
+        return follow_up(p,m,d)
     if action == "figure":
         f = figure(p,d)
         p["figures"].append(f)
@@ -210,13 +323,19 @@ def checks(p):
         issues.append(dict(page=page,text=text,id=ident))
     if p["demo"] or any(e["synthetic"] for e in p["experiments"]):
         add("experiment","含合成演示材料，不可当作实证结果。")
-    if not p["active"] or not find(p["ideas"],p["active"])["plan"]:
+    survey = p.get("route") == "survey"
+    for task in p.get("tasks",[]):
+        if not task["done"]:
+            add(task["target"],task["id"]+" · "+task["text"])
+    if not survey and (not p["active"] or not find(p["ideas"],p["active"])["plan"]):
         add("idea","补全假设和验证方案。")
     if not p["sources"]:
         add("source","尚未记录文献证据。")
-    if not p["experiments"]:
+    if survey and p["sources"] and not any(s.get("finding") and s["quote"] for s in p["sources"]):
+        add("source","从纳入文献中提取主要发现并补充原文。")
+    if not survey and not p["experiments"]:
         add("experiment","尚未记录实验结果。")
-    if not p["figures"]:
+    if not survey and not p["figures"]:
         add("figure","尚未保存图表。")
     ids = {a["id"] for k in ["sources","experiments","figures"] for a in p[k]}
     used = set()
@@ -249,6 +368,12 @@ def checks(p):
 def result_text(e, en=False):
     ref = f' [{e["id"]}]'
     lead = ("Synthetic example. " if en else "合成示例。") if e["synthetic"] else ""
+    if e.get("holdout"):
+        t = e["holdout"]
+        a, b = num(t["baseline"]), num(t["selected"])
+        if en:
+            return lead+f'We trained {e["budget"]} character n-gram classifiers (n={t["train_n"]}). We included the majority baseline and selected {t["winner"]} by development accuracy (n={t["dev_n"]}). On held-out data (n={t["test_n"]}), baseline and selected accuracy were {a}% and {b}%.'+ref
+        return lead+f'训练 {e["budget"]} 个字符 n-gram 分类器（n={t["train_n"]}），与多数类基线一起在开发集（n={t["dev_n"]}）按准确率选出 {t["winner"]}。留出集（n={t["test_n"]}）基线与所选配置准确率为 {a}% 和 {b}%。'+ref
     if e.get("pairs"):
         n=e["rows"]
         counts=", ".join(f'{t["name"]} {t["both"]+t["lost"]}/{n} → {t["both"]+t["gained"]}/{n}' for t in e["pairs"])
@@ -259,6 +384,9 @@ def result_text(e, en=False):
         if en:
             return lead+f'Among {e["budget"]} thresholds evaluated on the development set (n={t["dev_n"]}), we selected {t["threshold"]}. On the held-out set (n={t["test_n"]}), accuracy was {a}% at the baseline threshold (0.5) and {b}% at the selected threshold.'+ref
         return lead+f'在开发集（n={t["dev_n"]}）比较 {e["budget"]} 个阈值后，选择阈值 {t["threshold"]}。留出集（n={t["test_n"]}）上，基线阈值（0.5）和所选阈值的准确率分别为 {a}% 和 {b}%。'+ref
+    if e["mode"]=="script":
+        values = ", ".join(f'{pt["x"]} = {num(pt["cells"][0]["mean"])} (n={pt["cells"][0]["n"]})' for pt in e["points"])
+        return lead+(f'Mean {e["metric"]} by condition was ' if en else f'各条件的 {e["metric"]} 均值为 ')+values+("." if en else "。")+ref
     point = e["points"][-1]
     vals = ", ".join(f'{name} = {num(c["mean"])} (n={c["n"]})' for name,c in zip(e["series"],point["cells"]))
     prefix = f'At {e["axis"]} = {point["x"]}, the mean values for {e["metric"]} were ' if en else f'在 {e["axis"]} = {point["x"]} 条件下，{e["metric"]} 的均值为 '
@@ -269,7 +397,7 @@ def manuscript(p, lang="both"):
     lines = ["# "+p["title"], p["question"]]
     if p["demo"] or any(e["synthetic"] for e in p["experiments"]):
         lines.append("> 含合成演示数据，不可作实证引用。 / Contains synthetic example data.")
-    english = ["Abstract","Introduction","Related work","Methods","Results","Discussion","Limitations and future work"]
+    english = paper.SURVEY_EN if p.get("route")=="survey" else paper.EN
     for i,s in enumerate(p["sections"]):
         heading = s["title"] if lang=="zh" else english[i] if lang=="en" else s["title"]+" · "+english[i]
         lines.append("## "+heading)
@@ -328,18 +456,29 @@ def suggest(p,d,atlas):
     profile = atlas.providers.get(field(d,"profile",40))
     if not profile or not profile.get("ready") or profile["model"] != d.get("model"):
         raise ValueError("模型配置已变化或不可用，请刷新后核对。")
-    if action=="idea":
-        data = dict(question=p["question"], notes=[s["note"][:300] for s in p["sources"][:6]])
-        prompt = "Propose one falsifiable research idea in Chinese. JSON string keys title, hypothesis, alternative, plan, metric. Specify controls and refutation. No invented evidence."
+    if action=="critique":
+        data = dict(question=p["question"], target=p.get("venue",""), route=p.get("route","study"),
+                    sections=[dict(title=s["title"],zh=s["zh"][:1800],en=s["en"][:1800]) for s in p["sections"]],
+                    results=[result_text(e) for e in p["experiments"][-4:]])
+        prompt = ("In Chinese, review this manuscript for novelty, missing evidence, scope and method. "
+                  "Return JSON with strings issue (one concrete major issue), revision (specific revision), "
+                  "test (a follow-up study or literature search). Never invent citations or results.")
+        keys = ["issue","revision","test"]
+    elif action=="idea":
+        data = dict(question=p["question"],notes=[(s.get("limit") or s["note"] or s["quote"])[:300] for s in p["sources"][:6]],
+                    previous=[i["hypothesis"][:200] for i in p["ideas"][-4:]])
+        prompt = "Propose one falsifiable research idea in Chinese. JSON string keys title, hypothesis, alternative, plan, metric. Offer a distinct alternative to previous ideas. Specify controls and refutation. No invented evidence."
         keys = ["title","hypothesis","alternative","plan","metric"]
     else:
         sec = find(p["sections"],d.get("section"))
         data = dict(section=sec["title"], zh=sec["zh"], en=sec["en"], terms=p["terms"])
         if action=="draft":
             data.update(question=p["question"], idea=find(p["ideas"],p["active"]) if p["active"] else {},
-                        sources=[{k:s[k] for k in ["id","title","quote"]} for s in p["sources"][:8] if s["quote"]],
+                        route=p.get("route","study"), target=p.get("venue",""),
+                        sources=[{k:s.get(k,"") for k in ("id","title","quote","finding","limit","theme","method")} for s in p["sources"][:8] if s["quote"]],
+                        figures=[{k:f[k] for k in ("id","title","exp","caption")} for f in p["figures"][-6:]],
                         results=[result_text(e) for e in p["experiments"][-4:]])
-            prompt = "Draft this section in Chinese and English. Cite only supplied [S1] or [E1] etc. Label synthetic data. Use TODO for missing information. Never fabricate findings."
+            prompt = "Draft this section in Chinese and English. Cite only supplied [S1], [E1] or [F1] etc. Link figures with their experiments. Treat survey as a literature review. Label synthetic data. Use TODO for missing information. Never fabricate findings."
         elif action in ("zh","en","polish"):
             if not (sec["zh"] or sec["en"]) or (action=="zh" and not sec["en"]) or (action=="en" and not sec["zh"]):
                 raise ValueError("请先写入对应语言的原文。")
@@ -359,7 +498,7 @@ def suggest(p,d,atlas):
         if action in ("zh","en"):
             other = "en" if action=="zh" else "zh"
             out[other] = sec[other]
-        if action != "idea" and (not (out["zh"] or out["en"]) or any(sec[k] and not out[k] for k in ("zh","en"))
+        if action not in ("idea","critique") and (not (out["zh"] or out["en"]) or any(sec[k] and not out[k] for k in ("zh","en"))
                                  or (action in ("zh","en") and not out[action])):
             raise ValueError()
         return out
@@ -391,7 +530,8 @@ class Workspace:
             row = self.db.execute("SELECT data FROM projects WHERE id=?",(ident,)).fetchone()
         if not row:
             raise KeyError(ident)
-        return json.loads(row[0])
+        p = json.loads(row[0])
+        return dict(route="study", venue="", deadline="", tasks=[], protocols=[]) | p
 
     def public(self,p):
         return p | dict(experiments=[{k:v for k,v in e.items() if k!="csv"} | dict(zh=result_text(e),en=result_text(e,True))
@@ -407,7 +547,7 @@ class Workspace:
             with self.lock, self.db:
                 self.store(p)
             return send(201,self.public(p))
-        if d is not None and action not in ("preview","suggest","check","archive"):
+        if d is not None and action not in ("preview","suggest","check","archive","docx"):
             with self.lock,self.db:
                 self.db.execute("BEGIN IMMEDIATE")
                 p = self.get(ident)
@@ -428,6 +568,10 @@ class Workspace:
                 return send(200,{"svg":chart(find(p["experiments"],f["exp"]),f)})
             if p["rev"] != d.get("rev"):
                 raise Conflict("内容已更新，请先刷新。")
+            if action=="docx":
+                return send(200,paper.docx(p,d.get("lang"),d.get("images")),
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            {"Content-Disposition":'attachment; filename="paper.docx"'})
             if action=="archive":
                 folder=Path(__file__).resolve().parent / "exports"
                 path=folder / f'tryce-{ident[:7]}-v{p["rev"]}-{uuid.uuid4().hex[:6]}.zip'
@@ -443,8 +587,12 @@ class Workspace:
             return send(200,self.public(p))
         def download(data,name,kind):
             return send(200,data,kind,{"Content-Disposition":'attachment; filename="tryce-'+ident[:7]+'-'+name+'"'})
+        if action=="sample":
+            return send(200,{"csv":training.SAMPLE})
         if action=="zip":
             return download(bundle(p,self.atlas),"project.zip","application/zip")
+        if action in ("paper.zh","paper.en","paper.both"):
+            return send(200,paper.print_view(p,action.split(".")[1]),"text/html; charset=utf-8")
         if action=="reader":
             return send(200,reader(p,checks(p)),"text/html; charset=utf-8")
         if action in ("zh","en","both"):

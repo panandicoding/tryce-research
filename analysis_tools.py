@@ -135,9 +135,12 @@ def paired(raw, tasks):
 
 
 def measure(raw, mode, budget=None, tasks=None):
-    if mode not in ("csv", "sweep", "paired"):
+    if mode not in ("csv", "sweep", "paired", "train"):
         raise ValueError("不支持的分析方式。")
-    if mode == "paired":
+    if mode == "train":
+        from training import train
+        result = train(raw, budget)
+    elif mode == "paired":
         result = paired(raw, tasks)
     else:
         result = sweep(raw, budget) if mode == "sweep" else aggregate(raw)

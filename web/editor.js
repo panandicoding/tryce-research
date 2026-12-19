@@ -72,7 +72,7 @@ async function updateEditor(){
  const matches=rules.map(([k,r,repl,desc],i)=>{
    const m=v[k].match(r);
    if(!m)return '';
-   return `<div class="line entry"><div><small>${desc}</small><p><del>${esc(m[0])}</del> → <ins>${esc(m[0].replace(r,repl)||'删除')}</ins> · ${m.length} 处</p></div>${button('对照修改','rule','','',i)}</div>`;
+   return `<div class="line entry"><div><small>${desc}</small><p><del>${esc(m[0])}</del> → <ins>${esc((typeof repl==='function'?repl(m[0]):repl)||'删除')}</ins> · ${m.length} 处</p></div>${button('对照修改','rule','','',i)}</div>`;
  }).join('');
  try{
    const issues=await api(ep()+'/check',v);
@@ -114,10 +114,14 @@ function cite(id){
 }
 function outline(){
  const a=elBy(p.ideas,p.active), e=p.experiments.at(-1), s=sec();
+ if(survey()){
+   const pieces=[p.question,p.question,'[待补] 检索策略、纳入与排除标准',comparison(),p.sources.filter(x=>x.finding).map(x=>x.finding+' ['+x.id+']').join('\n'), '[待补] 比较研究之间的分歧',p.sources.filter(x=>x.limit).map(x=>x.limit+' ['+x.id+']').join('\n')];
+   return suggestion({zh:appendText(s.zh,pieces[p.sections.indexOf(s)]||'[待补] 整理研究矩阵'),en:s.en},'从文献矩阵追加综述框架。');
+ }
  const text={
    P1:[p.question,a?.hypothesis?'待验证的假设：'+a.hypothesis:'',e?.zh,'[待补] 结论和范围'],
    P2:[p.question,a?.alternative,'[待补] 研究缺口与贡献'],
-   P3:[...p.sources.map(x=>(x.note||x.title)+` [${x.id}]`),'[待补] 比较方法和证据边界'],
+   P3:[comparison(),'[待补] 比较方法和证据边界'],
    P4:[a?.plan,e?.note,e?`数据记录 [${e.id}]`:'','[待补] 随机种子与评估协议'],
    P5:[e?.zh||'[待补] 先运行实验'],
    P6:[a?.alternative,'[待补] 比较预测和实际观察，列出其他解释'],

@@ -12,7 +12,7 @@ Python 3.10+ · 仅需标准库 · 离线演示无需 API 密钥。下载并解�
 | --- | --- |
 | `py atlas.py` | `python3 atlas.py` |
 
-打开 [本地工作台](http://127.0.0.1:8765/) 进入项目概览。选题、实验、绘图和双语写作见[全流程指南](WORKSPACE_ZH.md)。进入 [文献研究](http://127.0.0.1:8765/literature)，点击 **打开公开论文案例**。案例无需联网、模型或密钥。查看外部论文链接时才需要联网。
+打开 [本地工作台](http://127.0.0.1:8765/) 进入研究工作台。选题、实验、绘图和双语写作见[全流程指南](WORKSPACE_ZH.md)。进入 [文献研究](http://127.0.0.1:8765/literature)，点击 **打开公开论文案例**。案例无需联网、模型或密钥。查看外部论文链接时才需要联网。
 
 **Try it:** Run the command above, open the [literature page](http://127.0.0.1:8765/literature) and choose **打开公开论文案例**. Confirm S1, then compare the source passage with the two drafts. Open the exported Markdown without Tryce: the revised claim comes first, and the rejected draft is labeled separately at the end. The paper is real. The review is scripted, and the proposed comparison for Q2 has not been run.
 
@@ -168,7 +168,7 @@ node tests/test_preview.cjs preview.html  # 可选
 
 这是独立的合成决策示例，不参与文献报告，也不能复现案例论文的实验。
 
-启动 Python 服务后，选择 **实验管理 → 合成实验室**，或打开 [本机 /lab](http://127.0.0.1:8765/lab)。可先拖动示例中的费用滑块，再按 **启动实验**。离线单文件预览不含 Python 计算服务。
+启动 Python 服务后，选择 **运行与分析 → 合成实验室**，或打开 [本机 /lab](http://127.0.0.1:8765/lab)。可先拖动示例中的费用滑块，再按 **启动实验**。离线单文件预览不含 Python 计算服务。
 
 - **任务**：路线 A 固定得 100；路线 B 等概率得 100 + 差值 ± 波动幅度。若花费成本查明 B 再择优的期望收益严格高于直接决策，则应查看。根据这个规则生成标签。各组中两类各半，按（绝对差值、波动幅度、费用）分组隔离，不让等价题跨集。
 - **搜索**：固定训练集 128 题；开发集 32–256 题（偶数）。以含无关随机票号、不缩放、曼哈顿距离的 1 近邻为基线。优先尝试改变一项设置：票号、缩放、近邻数、距离；邻域耗尽则尝试组合。最多评估 12 个不同候选，基线另计。只有同一开发集答对数严格上升才采纳。每次运行的逐轮改动、配置、误查与漏查数、决策和数据指纹可导出 JSON。
@@ -179,7 +179,7 @@ node tests/test_preview.cjs preview.html  # 可选
 
 ## 双分支对照
 
-进入 **实验管理 → 合成实验室 → 双分支对照**。给两条假设取名、各选一项不同改动，然后启动实验。**名称只是标签**，不会把文字送给模型，也不决定实际改动。导出的 JSON 会保存名称，分享前请检查。
+进入 **运行与分析 → 合成实验室 → 双分支对照**。给两条假设取名、各选一项不同改动，然后启动实验。**名称只是标签**，不会把文字送给模型，也不决定实际改动。导出的 JSON 会保存名称，分享前请检查。
 
 例如，要区分「移除无关票号」和「仅缩放特征」的效果，使用以下请求体调用 `POST /api/experiments`：
 

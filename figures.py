@@ -50,7 +50,7 @@ def chart(exp, fig):
                     label(left-12, yy+5, f"{t*tick:.4g}", "end")])
     for i,p in enumerate(points):
         if i % ceil(n/8) == 0:
-            out.append(label(x(i), bottom+26, short(p["x"], 6)))
+            out.append(label(x(i), bottom+26, short(p["x"], 10 if n <= 8 else 6)))
     out.append(label((left+right)/2,bottom+58,short(fig["axis"], 55)))
     out.append(f'<g transform="translate(16 {(bottom+top)/2}) rotate(-90)">'+
                label(0,0,short(fig["metric"], 17))+'</g>')

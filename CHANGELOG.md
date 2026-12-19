@@ -2,12 +2,19 @@
 
 [项目首页 · Home](README.md)　·　[中文指南](docs/WORKSPACE_ZH.md)　·　[English guide](docs/WORKSPACE_EN.md)
 
+## v0.69 · 全流程科研工作台 / End-to-end research workspace
+
+- 新增实证研究与综述两条路线、项目进度、对照设计向导、项目内检索、研究矩阵和独立实验方案。
+- 增加本机文本分类训练和自有 Python 批量实验。结果可自动生成图表并追加到双语稿件。
+- 支持 Markdown 导入、整稿组装、跨章节翻译与精修、审稿返修任务，以及可编辑 Word 和打印稿导出。
+- Added study and review workflows, local training, repeatable Python experiments, automatic charts and bilingual results, manuscript import, batch editing, revision tasks, DOCX output and print views.
+
 ## v0.68 · 研究项目与双语工作台 / Research workspace
 
 - Added persistent projects with linked hypotheses, selected passages, experiment snapshots, figures and bilingual manuscript sections.
 - Added grouped CSV statistics, paired scoring, fixed-budget threshold search, SVG and PNG export, revision history and an offline review package.
 - Added a Windows launcher and model-change warnings. Local model traffic stays on loopback.
-- 新增[英文使用指南](docs/WORKSPACE_EN.md)、[演示数据](examples/context-position.csv)与当前版本的三张实机截图。
+- 新增[英文使用指南](docs/WORKSPACE_EN.md)、[演示数据](examples/context-position.csv)与该版本的实机截图（[概览](docs/assets/overview.jpg)、[绘图](docs/assets/figures.jpg)、[精修](docs/assets/bilingual.jpg)）。
 
 - 新增本机项目首页、Idea、文献导入、实验快照、图表、分章写作、双语修订与复查导出。原版文献页保留在 /literature，合成实验室保留在 /lab。
 - 支持 CSV 分组统计、配对评测和固定预算阈值搜索。图表与实验绑定，稿件可引用来源、实验和图号。复查包包含离线阅读稿和原始数据。

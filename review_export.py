@@ -77,6 +77,9 @@ def reader(p, issues):
         if e.get("pairs"):
             for t in e["pairs"]:
                 out.append(para(f'{t["name"]} · 均正确 {t["both"]}，由对变错 {t["lost"]}，由错变对 {t["gained"]}，均错误 {t["neither"]}。'))
+        if e.get("holdout"):
+            t=e["holdout"]
+            out.append(para(f'训练 n={t["train_n"]}，开发集 n={t["dev_n"]}，选定 {t["winner"]}。留出集 n={t["test_n"]}，多数类基线 {num(t["baseline"])}%，所选配置 {num(t["selected"])}%。'))
         if e.get("test"):
             t=e["test"]
             out.append(para(f'开发集选定阈值 {t["threshold"]}。留出集 n={t["test_n"]}，基线准确率 {num(t["baseline"])}%，所选配置 {num(t["selected"])}%。'))

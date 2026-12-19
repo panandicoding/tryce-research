@@ -1,4 +1,4 @@
-"""Tryce Research: bounded, evidence-first literature research."""
+"""Tryce Research local research workspace and literature service."""
 from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -1067,7 +1067,7 @@ def serve(atlas,port):
                 if post:
                     if not self.headers.get('Content-Type','').startswith('application/json'):return self.send(415,{'error':'需要 JSON'})
                     n=int(self.headers.get('Content-Length','0'))
-                    limit=2000000 if path.startswith('/api/projects/') else 18000
+                    limit=(16000000 if path.endswith('/docx') else 2000000) if path.startswith('/api/projects/') else 18000
                     if not 0<n<limit:return self.send(400,{'error':'无效请求大小'})
                     d=json.loads(self.rfile.read(n))
                     if not isinstance(d,dict):raise ValueError('需要 JSON 对象')
@@ -1083,7 +1083,7 @@ def serve(atlas,port):
                         return self.send(200,atlas.lab.get(i),extra={'Content-Disposition':f'attachment; filename="experiment-{i[:8]}.json"'})
                     if not post and not a:return self.send(200,atlas.lab.get(i))
                 if path=='/api/runs':return self.send(201,atlas.create(d)) if post else self.send(200,[{k:s[k] for k in ('id','question','status','mode','updated')} for s in atlas.list()])
-                if path=='/api/config' and not post:return self.send(200,{'models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
+                if path=='/api/config' and not post:return self.send(200,{'version':'0.69','models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
                 m=re.fullmatch(r'/api/runs/([0-9a-f]{32})(?:/(continue|resume|stop|md|json))?',path)
                 if m:
                     i,a=m.groups()
@@ -1096,6 +1096,7 @@ def serve(atlas,port):
                         if not a:return self.send(200,s)
                 assets={'/literature':('index.html','text/html'),'/style.css':('style.css','text/css'),'/app.js':('app.js','text/javascript'),
                         '/':('workspace.html','text/html'),'/workspace.css':('workspace.css','text/css'),
+                        '/flow.js':('flow.js','text/javascript'),'/flow.css':('flow.css','text/css'),
                         '/workspace.js':('workspace.js','text/javascript'),'/editor.js':('editor.js','text/javascript')}
                 assets.update({'/lab':('experiment.html','text/html'),'/experiment.css':('experiment.css','text/css'),
                                '/experiment.js':('experiment.js','text/javascript')})
