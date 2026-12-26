@@ -579,7 +579,8 @@ class Workspace:
     def public(self,p):
         if "agent" in p:
             a=p["agent"]
-            p=p|{"agent":{k:v for k,v in a.items() if k!="data"}|{"rows":len(a["data"])}}
+            p=p|{"agent":{k:v for k,v in a.items() if k!="data"}|{"rows":len(a["data"]),
+                         "track":"legacy_sandbox","publication":"NON_PUBLISHABLE"}}
         return p | dict(experiments=[{k:v for k,v in e.items() if k!="csv"} | dict(zh=result_text(e),en=result_text(e,True))
                                      for e in p["experiments"]], checks=checks(p))
 
@@ -593,6 +594,10 @@ class Workspace:
             with self.lock, self.db:
                 self.store(p)
             return send(201,self.public(p))
+        if "harness" in self.get(ident):
+            if not action and d is None:
+                return self.atlas.agent.api(ident,"status",None,send)
+            raise Conflict("正式研究项目仅通过分阶段门禁修改和交付。")
         if d is not None and action not in ("preview","suggest","check","archive","docx"):
             with self.lock,self.db:
                 self.db.execute("BEGIN IMMEDIATE")

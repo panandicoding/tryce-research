@@ -73,7 +73,9 @@ def command(argv, event, seconds, stdin=b"", cwd=None, max_output=131072):
         inp.seek(0)
         if event.is_set():
             raise Cancelled()
-        with subprocess.Popen([shutil.which(argv[0]) or argv[0], *argv[1:]], stdin=inp, stdout=out, stderr=err, cwd=cwd,
+        # Kaggle can otherwise prefix JSON/CSV with a version update message on stdout.
+        flags = ["-W"] if argv[0] == "kaggle" else []
+        with subprocess.Popen([shutil.which(argv[0]) or argv[0], *flags, *argv[1:]], stdin=inp, stdout=out, stderr=err, cwd=cwd,
                               creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0)) as proc:
             until = time.monotonic()+seconds
             try:
@@ -92,6 +94,13 @@ def command(argv, event, seconds, stdin=b"", cwd=None, max_output=131072):
             raw=out.read(max_output+1)
             if len(raw)>max_output:
                 raise ValueError("输出超过上限")
+            if proc.returncode and argv[:2] == ["kaggle", "benchmarks"]:
+                err.seek(0)
+                msg = err.read(4096)+raw[:4096]
+                # Never propagate URLs, identifiers or authentication diagnostics.
+                if re.search(rb"\b403\b", msg) and re.search(rb"reserv(?:e|ation)|pending budget", msg, re.I):
+                    return proc.returncode, "HTTP 403 reservation"
+                return proc.returncode, "benchmark CLI error"
             if proc.returncode and argv[:2]==["kaggle","kernels"]:
                 err.seek(0)
                 # Only share an HTTP category. Diagnostics may contain signed URLs.
@@ -324,7 +333,7 @@ def sessions_busy(owner,event):
     return False
 
 
-def kaggle(profile, source, event, seconds, remote, checkpoint):
+def kaggle(profile, source, event, seconds, remote, checkpoint, *, package=None):
     """Only a confirmed capacity rejection permits a new automatic submission."""
     pending=remote if remote and remote.get("state")=="capacity" else None
     if pending and pending["hash"]!=hashlib.sha256(source.encode()).hexdigest():
@@ -343,7 +352,7 @@ def kaggle(profile, source, event, seconds, remote, checkpoint):
                 continue
             remote=None
         try:
-            return _kaggle_once(profile,source,event,seconds,remote,checkpoint)
+            return _kaggle_once(profile,source,event,seconds,remote,checkpoint,package=package)
         except KaggleBusy:
             attempt+=1
             delay=min(120*attempt,480)
@@ -352,7 +361,7 @@ def kaggle(profile, source, event, seconds, remote, checkpoint):
             checkpoint(pending)
 
 
-def _kaggle_once(profile,source,event,seconds,remote,checkpoint):
+def _kaggle_once(profile,source,event,seconds,remote,checkpoint, *, package=None):
     """An uncertain push is recovered by its unique slug without resubmitting."""
     owner=profile["owner"]
     digest=hashlib.sha256(source.encode()).hexdigest()
@@ -376,6 +385,8 @@ def _kaggle_once(profile,source,event,seconds,remote,checkpoint):
             meta=dict(id=ident,title=slug,code_file="trial.py",language="python",kernel_type="script",
                       is_private=True,enable_gpu=True,enable_internet=False,dataset_sources=[],
                       kernel_sources=[],competition_sources=[])
+            if package is not None:
+                meta.update(enable_internet=package["internet"], dataset_sources=package["datasets"])
             (folder/"kernel-metadata.json").write_text(json.dumps(meta),encoding="utf-8")
             (folder/"trial.py").write_text(source,encoding="utf-8")
             remote={"id":ident,"hash":digest,"time":time.time(),"state":"submitting"}
@@ -416,6 +427,22 @@ def _kaggle_once(profile,source,event,seconds,remote,checkpoint):
         status,_=command(["kaggle","kernels","output",ident,"-p",tmp,"--file-pattern",
                           r"^tryce-result\.json$","--quiet"],event,90)
         f=Path(tmp)/"tryce-result.json"
+        if package is not None:
+            if status or not f.is_file() or f.is_symlink() or f.stat().st_size > 32*1024**2:
+                raise ValueError("Missing or oversized harness output")
+            return f.read_bytes()
         if status or not f.is_file() or f.stat().st_size>16384:
             raise ValueError("未取回受支持的 Kaggle 输出，请核对任务。")
         return validate(json.loads(f.read_text("utf-8")))
+
+
+def score_in_wasi(source, event, seconds=60):
+    """Run a locked scoring module without host filesystem, subprocess or network access."""
+    if (RUNTIME/"wasi_python").exists() and str(RUNTIME) not in sys.path:
+        sys.path.insert(0, str(RUNTIME))
+    from wasi_python import run
+    result = run(["-c", source], cancel=event, deadline_s=seconds, memory_bytes=512*1024**2,
+                 output_bytes=4*1024**2, output_keep="tail", root=False)
+    if event.is_set() or result.trapped or result.exit_code:
+        raise TrialError("WASI scorer failed")
+    return result.stdout

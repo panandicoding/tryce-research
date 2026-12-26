@@ -1,97 +1,112 @@
 <div align="center">
 
-<img src="docs/assets/tryce.svg" width="68" alt="Tryce Research">
+<img src="docs/assets/tryce.svg" alt="" width="64">
 
 # Tryce Research
 
-**Give the agent a research direction. Inspect each experiment. Finish the paper in two languages.**
+**从一个研究问题，到一份能复查的匿名论文包。**<br>
+**A local research workbench, from the first question to an auditable submission.**
 
-**输入研究方向，让 Agent 查文献、设计并迭代实验、出图和写双语稿。你随时可以接手。**
+**v0.72**　·　Python 3.12　·　Web + CLI　·　[MIT](LICENSE)
 
-**v0.71**　·　Local workspace　·　CPU / CUDA / SSH / Kaggle　·　[MIT](LICENSE)
-
-[快速启动 · Get started](#start)　·　[中文指南](docs/AUTO_RESEARCH_ZH.md)　·　[English guide](docs/AUTO_RESEARCH_EN.md)　·　[Changelog](CHANGELOG.md)
+[中文使用指南](docs/AUTO_RESEARCH_ZH.md)　·　[English guide](docs/AUTO_RESEARCH_EN.md)　·　[快速启动 / Quick start](#start)　·　[算力 / Compute](#compute)　·　[Changelog](CHANGELOG.md)
 
 </div>
 
-![Auto Research 实机工作台 · A completed Codex and Kaggle T4 study](docs/assets/research71.jpg)
+[![Web 工作台显示研究问题、阶段、三篇论文与待签字契约。Study overview with evidence and approval status.](docs/assets/evidence.png)](docs/assets/evidence.png)
 
-<a name="start"></a>
+*立题示例 · Proposal awaiting review*　[SCOPE](https://aclanthology.org/2025.acl-long.529/) · [ClusterAttn](https://aclanthology.org/2025.acl-long.703/) · [Lookahead Q-Cache](https://aclanthology.org/2025.emnlp-main.1732/)
 
-## 快速启动 · Get started
+在长上下文问答中，压缩缓存后还能找到关键证据吗？用 Tryce Research 把这类问题写成可验证的计划，先选外部基线和预算，再比较方法。每轮实验留下回执，论文表格从通过核验的结果生成。
 
-[下载源码 ZIP · Source ZIP](https://github.com/panandicoding/tryce-research/archive/refs/heads/main.zip)　或克隆仓库。解压后在项目目录运行。Run the commands from the extracted or cloned directory.
+Can a smaller cache preserve the evidence needed to answer a question? Define the comparison and cost limit before running experiments. Follow each trial from its receipt to the final table, including decisions to discard a candidate.
+
+<a id="start"></a>
+
+## 快速启动 · Quick start
+
+[下载源码 / Download ZIP](https://github.com/panandicoding/tryce-research/archive/refs/heads/main.zip) 或使用 Git。Use a Python 3.12 environment and Git. Run these commands from the repository root after cloning.
 
 ```sh
 git clone https://github.com/panandicoding/tryce-research.git
 cd tryce-research
+python -m pip install -r requirements-agent.txt
+python launch.py
 ```
 
-| 系统 / Platform | 安装实验沙箱 / Install the CPU runtime | 启动 / Launch |
-| --- | --- | --- |
-| Windows | `py -3 -m pip install --target .tryce-runtime -r requirements-agent.txt` | `py -3 launch.py` |
-| macOS / Linux | `python3 -m pip install --target .tryce-runtime -r requirements-agent.txt` | `python3 launch.py` |
+**中文**　打开 [Auto Research](http://127.0.0.1:8765/?new=study#agent)，选择赛道、目标会议、主模型和异构红队，填写研究方向。创建项目只写本机文件。要体验图表和双语写作，可以从首页直接打开内置演示项目。
 
-**完整模式**　使用 Python 3.11+，准备已登录的 Codex CLI 或[配置模型](docs/AUTO_RESEARCH_ZH.md#model)。打开 [Auto Research](http://127.0.0.1:8765/#agent)，填入研究方向，点击「启动自主研究」。默认本机 CPU、三轮实验。可选上传 CSV 或[配置 GPU](docs/AUTO_RESEARCH_ZH.md#gpu)。
+**English**　Open [Auto Research](http://127.0.0.1:8765/?new=study#agent), pick a track, venue and two different model families, then enter your question. Creating a study is local. The [built-in demo](http://127.0.0.1:8765/?project=00000000000000000000000000000000#home) lets you try charts and bilingual editing without a model key. The interface uses Chinese labels.
 
-**Full agent**　Use Python 3.11+ with a signed-in Codex CLI or [configure a model](docs/AUTO_RESEARCH_EN.md#model). Open [Auto Research](http://127.0.0.1:8765/#agent), type a direction in English or Chinese and press **启动自主研究**. The default is three rounds on the local CPU. Optionally attach a CSV or [select a GPU](docs/AUTO_RESEARCH_EN.md#gpu). The interface uses Chinese labels.
+| 选择入口 | What happens |
+|---|---|
+| **主流应用** · `mainstream_app` | 默认正式流程，比较真实基准与外部方法。The Web UI and CLI share one project directory. |
+| **纯理论** · `pure_theory` | 仅证明的项目留在 S0 人审。Register a numerical validation plan before entering S1. |
+| **教学沙箱** · `legacy_sandbox` | 体验自动检索、编程、迭代和双语初稿。Teaching runs carry the `NON_PUBLISHABLE` label. [中文](docs/SANDBOX_ZH.md) · [EN](docs/SANDBOX_EN.md) |
 
-**无需模型试用 / Try without a model**　用 Python 3.10+ 直接启动，选择「轻量模式 · 文献检索基准」。输入 `long context retrieval`，联网检索后自动比较标题与摘要的匹配方法。轻量模式仅运行内置算法，使用模板写稿。The built-in benchmark needs internet access for paper search. It uses a fixed retrieval task and report templates. The manual workspace and demo also work offline.
+<a id="workflow"></a>
 
-## 从方向到稿件 · How the agent works
+## 科研全流程 · The research workflow
 
-| 阶段 | 自动执行 | What you can change |
-| --- | --- | --- |
-| 调研 · Literature | 将方向拆成检索词，检索、去重，保存摘要和来源。 | Refine queries and choose the evidence. |
-| 假设 · Idea | 从摘要提出可检验的预测和竞争解释。 | Inspect the evidence and edit the hypothesis. |
-| 设计 · Design | 确定数据、基线、指标方向与判定标准。 | Supply your own CSV or revise the protocol. |
-| 编程 · Code | 编写 Python，首轮成功后锁定评估函数。 | Inspect the program and edit the prediction method. |
-| 迭代 · Experiments | 三个固定种子重复计分，依据实测反馈继续改进，保留失败与负结果。 | Pause, run one step, change the round budget or end early. |
-| 复验 · Confirmation | 模拟实验可在新种子上重新比较冻结的基线和入选方法，记录逐对结果。 | Inspect the paired scores, wins and uncertainty separately from selection. |
-| 绘图 · Figures | 生成均值和标准差图，关联实验、数据与结果段。 | Edit charts and export SVG or PNG. |
-| 论文 · Manuscript | 写七节中英文初稿，按节精修，检查引文和数字。 | Edit either language and restore prior versions. |
-| 交付 · Review | 整理稿件、参考文献、图表和复查包。 | Verify claims and export Word, Markdown, print views or ZIP. |
+**三次人工签字 · Three human decisions**　S0 确认问题 → S2 冻结方法 → S5 终审稿件。Changes to a signed artifact invalidate its approval. Missing or inconsistent evidence blocks progression.
 
-## 实机案例 · Codex × Kaggle T4
+| 阶段 / Stage | 工作与门禁 | Evidence and decisions |
+|---|---|---|
+| **S0** 立题 / Proposal | 至少 3 篇近期锚点论文，写明贡献、主指标、成本和止损线。**人工签字** | Register the question, baselines and decision criteria. **Sign the plan.** |
+| **S1** 基线 / Baselines | 复现至少 2 个外部基线，隔离开发集和留出集，锁定评估代码。 | Verify comparable receipts and freeze the evaluator. |
+| **S2** 预实验 / Pilot | 只改 `method/`。合格改进保留，失败候选回滚。预算耗尽未达标即归档。**人工签字** | Compare gain and cost, inspect `experiments.tsv` and **freeze the winner**. |
+| **S3** 验证 / Validation | 完成跨模型、跨基准主表和消融。赢家与所有基线在留出单元各评一次。 | Complete the matrix before a single paired holdout evaluation per cell. |
+| **S4** 成稿 / Manuscript | 核验实际引文、自动注表，检查编译、页限、匿名性与图表。 | Compile the LaTeX source and inspect the PDF. At least 35 cited works, 40% recent top-venue papers. |
+| **S5** 红队 / Review | 不同模型家族，无评分，最多两轮。首轮阻断后须逐条答复、修稿和重新体检。**人工签字** | Preview the packet, resolve defects and **sign the reviewed draft**. |
+| **S6** 交付 / Bundle | 导出匿名 PDF、复查源码、公开测量结果和校验清单。 | Inspect the ZIP locally. Submission to the venue stays with the author. |
 
-**训练标签含极端离群值时，Huber 回归能否降低预测误差？** 工作台检索到 12 篇带摘要的论文，用其中 3 篇构建假设。首次运行前，人工检查发现程序只打乱了同一批样本，于是修订了种子方案。调整后，Agent 在 Kaggle Tesla T4 上运行了 3 轮开发实验和 1 次独立复验。
+**Web × CLI**　网页管理契约、签字、证据和复审。研究者或外部 coding agent 准备实现与文稿。用「本机目录与阶段任务」找到项目路径，在终端授权算力。<br>
+Use the Web UI for decisions and the CLI for stage-specific work. Replace `PROJECT_DIR` with the directory shown in the Web UI. `advance` writes the next task brief. It does not move the study to another stage.
 
-**Can Huber regression reduce prediction error when training labels contain extreme outliers?** The agent retrieved 12 abstracts and grounded its hypothesis in 3. Before execution, a reviewer caught a seed change that only reordered existing samples. After that correction, the agent compared 3 methods on the same 30 simulated datasets, then froze the winner and the baseline for a separate GPU run.
+```sh
+python -m harness_core.cli status "PROJECT_DIR"
+python -m harness_core.cli advance "PROJECT_DIR"
+```
 
-| 阶段 / Stage | 方法 / Method | 平均 RMSE ↓ / Mean RMSE |
-| --- | --- | ---: |
-| 开发 / R1 | 普通最小二乘 / Ordinary least squares | 4.7041 |
-| 开发 / R2 | Huber · δ = 1.5 | 1.7028 |
-| 开发 / R3 | Huber · δ = 1.0 | 1.6503 |
-| 新数据复验 / 100 fresh pairs | R1 → R3 | 4.7205 → 1.6417 |
+**门禁被拦截时 · When a gate blocks**　用 `status` 查看首个缺项。证据不全、评估器指纹变化、解析失败率或截断率超过 5% 都会暂停推进。评估器确有错误时，记录原因、解锁回到 S1 并更换已用过的留出集。<br>
+Run `status` to identify missing evidence. A changed evaluator, more than 5% parse failures or more than 5% truncation blocks progress. Resetting a faulty evaluator invalidates earlier results. [中文排查](docs/AUTO_RESEARCH_ZH.md#checks) · [Troubleshooting](docs/AUTO_RESEARCH_EN.md#checks)
 
-![独立配对复验、误差与设备记录 · Paired verification and device records](docs/assets/paired71.jpg)
+[分阶段操作手册](docs/AUTO_RESEARCH_ZH.md#stages) · [Stage-by-stage commands](docs/AUTO_RESEARCH_EN.md#stages) · [项目文件规范](templates/project_skeleton/README.md)
 
-在 100 组新模拟数据中，R3 全部胜出。逐对计算 RMSE 相对降幅，再取平均，得到 **65.16%**（95% 自助法区间 64.79% 至 65.53%）。本实验每组有 256 个特征，在 512 个训练标签中选出 26 个加入 ±20 的偏移。结论仅限该模拟设定。
+<a id="compute"></a>
 
-R3 won all 100 fresh pairs. The **mean of the paired relative reductions** was **65.16%** (95% bootstrap interval 64.79% to 65.53%). These findings apply to this simulation with 256 features and shifts of ±20 on 26 of 512 training labels. They do not establish performance on real datasets.
+## 算力与授权 · Compute and consent
 
-## 随时介入 · Stay in control
+| 环境 / Environment | 配置 / Setup |
+|---|---|
+| 本地或自管设备 / Local & self-managed | 正式项目可导入符合契约的实测回执。The teaching sandbox offers WASI CPU, CUDA Docker and SSH Docker via [compute.example.json](compute.example.json). |
+| Kaggle T4 × 2 | `kaggle_t4x2` · 配置 Kaggle CLI 和 `owner`。Use FP16 for 7–9B models on dual T4. |
+| Colab Pro | `colab_l4` · `colab_a100` · `colab_t4`。需要仓库上一级的 `colab.cmd`。Verify the session was released after use. |
+| Kaggle Model Proxy | `kaggle_benchmarks_proxy` · 设定单题和任务总额上限。Batch choice, open-ended and multi-turn evaluations. |
 
-设置阶段检查点，或在运行中点「暂停并调整」。暂停后可以修改下一步、补充指导、单步执行或接手写作。程序重启后，未完成的任务等待手动恢复。
+远端实验须逐次确认。预估超 20 分钟、费用超 1 美元或 Proxy 任务上限超 1 美元时会先预检，默认取 8 条真实样本。预检也消耗额度。红队默认只生成预览。<br>
+Remote trials require explicit consent. Long or costly runs start with a preflight that consumes quota. Review packets stay local until dispatch is confirmed. Keep credentials in environment variables.
 
-Set checkpoints before starting, or choose **暂停并调整** while the agent is running. Resume from the task history after a restart. Requests already sent may incur charges. Submitted Kaggle jobs can continue after a local stop.
+[算力与模型配置](docs/AUTO_RESEARCH_ZH.md#compute) · [Compute and provider setup](docs/AUTO_RESEARCH_EN.md#compute)
 
-<details>
-<summary>查看双语论文实机截图 · See the bilingual manuscript</summary>
+## 工作台实机界面 · Inside the workspace
 
-![双语论文结果与引用 · Bilingual results and references](docs/assets/paper71.jpg)
+| [新建任务 / New study](docs/assets/new-study.png) | [图表工作室 / Charts](docs/assets/charts.png) | [双语精修 / Bilingual editing](docs/assets/bilingual.png) |
+|:---:|:---:|:---:|
+| [![选择研究赛道与模型](docs/assets/new-study.png)](docs/assets/new-study.png) | [![比较不同证据位置下的合成观测](docs/assets/charts.png)](docs/assets/charts.png) | [![并排核对中英文结果段](docs/assets/bilingual.png)](docs/assets/bilingual.png) |
 
-</details>
+图表和双语稿来自内置合成数据演示。正式稿以 `paper/main.tex` 和核验结果为准。<br>
+Charts and bilingual text use the built-in synthetic example. Formal submission uses the audited LaTeX source. [中文工作台手册](docs/WORKSPACE_ZH.md) · [Workspace manual](docs/WORKSPACE_EN.md)
 
-## 数据、算力与边界 · Data and limits
+## 本机验证 · Verify locally
 
-- **材料 / Evidence**　调研基于索引题录和可用摘要。无自有数据时，实验使用摘要或明确标记的模拟数据。Read original papers, audit the code and independently validate results before making claims. Outputs are drafts.
-- **本机 / Local**　项目保存在 `atlas.sqlite3`。完整复查包包含输入数据、代码、历史稿和运行记录。Review the ZIP before sharing. Launching a full task authorizes a sequence of model requests, up to 40 per job.
-- **远程 / Remote**　联网检索会发送检索词。远端模型会收到研究材料。使用远端 GPU 会发送程序和实验输入并消耗额度。Configure compute independently of the research model. Each remote execution target requires explicit consent in the task form.
+准备 Git、`pdflatex`、`bibtex` 和项目依赖。The regression suite uses local fixtures for external providers. The two CLI workflows exercise successful delivery and budget exhaustion.
 
-### 手动工作台 · Manual workspace
+```sh
+python -m unittest discover -s tests -v
+python build_preview.py preview.html
+```
 
-也可以直接新建实证研究或文献综述，带入已有草稿、训练数据或可信脚本。Start at any stage with existing notes, code or a manuscript.
+`preview.html` 仅供离线体验文献工作流。Use `launch.py` for the full workspace.
 
-[工作台中文手册](docs/WORKSPACE_ZH.md)　·　[Workspace guide](docs/WORKSPACE_EN.md)　·　[Example CSV](examples/context-position.csv)　·　[Python runner](run_study.py)　·　[Tests](docs/USER_GUIDE.md#验证)
+[MIT License](LICENSE) · [更新记录 / Changelog](CHANGELOG.md) · [提交问题 / Issues](https://github.com/panandicoding/tryce-research/issues)

@@ -27,7 +27,7 @@ paths.design='M4 4h16v16H4zM4 10h16M10 10v10M7 7h2';
 paths.agent='M3 12h4l3-8 4 16 3-8h4M19 2v5m-2.5-2.5h5';
 const pages = {home:'研究工作台',agent:'Auto Research',idea:'选题与假设',source:'文献调研',design:'实验设计',experiment:'运行与分析',figure:'图表工作室',write:'论文写作',polish:'双语精修',review:'审稿与交付'};
 const sub = {
- agent:'从研究方向开始，自动调研、实验和写作。每个任务使用独立项目。',
+ agent:'创建独立研究项目，在本机核对证据、管理实验并审阅稿件。',
  idea:'比较不同的研究方向，选取一个可检验的预测。',source:'检索论文，摘录研究方法、发现与局限，按主题组织综述。',
  design:'把假设拆成实验条件、变量和判断标准。保存方案后可以随时运行。',
  experiment:'从原始文本训练分类器，接入自己的 Python 实验，或直接分析已有数据。',figure:'选择实验，调整图形并导出矢量图。',
@@ -51,7 +51,7 @@ const url = new URL(location.href);
 async function api(path, data) {
  const res=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
  const json=await res.json();
- if(!res.ok) throw Error(json.error||'操作失败');
+ if(!res.ok) throw Error(path.startsWith('/api/agent')&&Object.hasOwn(studyErrors,json.error)?studyErrors[json.error]:json.error||'操作失败');
  return json;
 }
 function toast(text,error=false){
@@ -107,20 +107,21 @@ function rail(show){
 }
 function render(){
  clearTimeout(agentTimer);
+ if(p.harness)page='agent';
  rail(false);
  history.replaceState(null,'','/?project='+p.id+'#'+page);
  document.title=pages[page]+' · '+p.title+' · Tryce Research';
  $('#projectBox').innerHTML=`<div class="railTitle">当前项目</div><button class="switch" data-act="projects">${icon('folder')}<span>${esc(p.title)}</span>${icon('down')}</button>
  ${button('新建项目','new','plus','new')}`;
- $('#railnav').innerHTML=Object.keys(pages).map(k=>
+ $('#railnav').innerHTML=p.harness?studyNav():Object.keys(pages).map(k=>
     (k==='home'?'<div class="railTitle">研究空间</div>':k==='design'?'<div class="railTitle">实验与分析</div>':k==='write'?'<div class="railTitle">撰写与交付</div>':'')+
     `<button class="nav" data-act="go" data-arg="${k}" ${k===page?'aria-current="page"':''}>${icon(k)}${pages[k]}${k==='review'&&p.checks.length?`<span class="badge">${p.checks.length}</span>`:''}</button>`).join('');
- $('#bottom').innerHTML=`${button('模型与设置','settings','sliders','nav')}<div class="local">${icon('save')}本机存储 <small>v0.71</small></div>`;
+ $('#bottom').innerHTML=`${button('模型与设置','settings','sliders','nav')}<div class="local">${icon('save')}本机存储 <small>v${esc(config.version)}</small></div>`;
  $('#top').innerHTML=`<div class="row crumb"><button id="menu" data-act="menu" aria-label="打开菜单">${icon('menu')}</button><span>科研工作台</span>${icon('next')}<b>${pages[page]}</b></div>
- <div class="actions"><span class="saved" id="saved"><i></i>已保存到本机</span>${button('导出','export','export','')}</div>`;
+ <div class="actions"><span class="saved" id="saved"><i></i>已保存到本机</span>${p.harness?button('刷新证据','studyRefresh','clock'):button('导出','export','export','')}</div>`;
  const actions={
   home:button('添加任务','task','plus')+button('Auto Research','go','agent','primary','agent'),
-  agent:(p.agent?button('新建任务','newAuto','plus','primary'):'')+button('任务记录','autoHistory','clock'),
+  agent:((p.harness||p.agent)&&!newAuto?button('新建任务','newAuto','plus','primary'):'')+button('任务记录','autoHistory','clock'),
   design:button('新建方案','protocol','plus','primary'),
   write:button('导入稿件','import','folder')+button('全文起草','draftAll','layers','primary'),
   polish:button('全文精修','batchPolish','polish','primary'),
@@ -129,7 +130,7 @@ function render(){
   experiment:`<a class="btn" href="/lab?project=${p.id}">${icon('experiment')}合成实验室</a>`+button('新建实验','measure','plus','primary'),
   figure:button('新建图表','newFig','plus'),review:button('AI 审稿','ai','ai','','critique')+button('导出稿件','export','export','primary')
  };
- $('#main').innerHTML=`<div class="intro"><div><div class="headline"><h1>${esc(page==='home'?p.title:pages[page])}</h1>${page==='home'?`<button data-act="meta" aria-label="编辑项目" class="square plain">${icon('write')}</button>${p.demo?tag('演示项目','gold'):''}`:''}</div><p>${esc(page==='home'?(p.question===p.title?(survey()?'文献综述':'实证研究')+' · '+(p.venue||'自主选题'):p.question):sub[page])}</p></div><div class="actions">${actions[page]||''}</div></div><div id="body"></div>`;
+ $('#main').innerHTML=`<div class="intro"><div><div class="headline"><h1>${esc(page==='home'?p.title:page==='agent'&&p.harness&&!newAuto?p.title:pages[page])}</h1>${page==='home'?`<button data-act="meta" aria-label="编辑项目" class="square plain">${icon('write')}</button>${p.demo?tag('演示项目','gold'):''}`:''}</div><p>${esc(page==='home'?(p.question===p.title?(survey()?'文献综述':'实证研究')+' · '+(p.venue||'自主选题'):p.question):page==='agent'&&p.harness&&!newAuto?studyCaption():sub[page])}</p></div><div class="actions">${actions[page]||''}</div></div><div id="body"></div>`;
  const draw={agent:showAgent,home:overview,design:designs,idea:ideas,source:sources,experiment:experiments,figure:figures,write:editor,polish:editor,review:review};
  draw[page]();
  if(p.agent&&page!=='agent')agentNotice();
@@ -353,7 +354,8 @@ async function init(){
  const id=url.searchParams.get('project')||projects[0].id;
  if(!elBy(projects,id))throw Error('未找到项目，请从左上角返回首页。');
  p=await api('/api/projects/'+id);
- go(url.hash.slice(1)||(p.agent?'agent':'home'));
+ if(url.searchParams.get('new')==='study'){newAuto=true;page='agent';render()}
+ else go(url.hash.slice(1)||(p.agent?'agent':'home'));
  const attach=url.searchParams.get('attach');
  if(attach&&page==='source')await runs(attach);
 }

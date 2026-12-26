@@ -118,8 +118,8 @@ def sources(queries,limit=12):
     out=sorted(seen.values(),key=lambda a:(bool(a['abstract']),len(a['queries'])),reverse=True)[:limit]
     for i,a in enumerate(out,1):a['id']=f'S{i}'
     return out,sorted(set(warnings)),attempts
-def provider_table():
-    extra=json.loads(os.getenv('ATLAS_MODELS','[]'))
+def provider_table(extra=None):
+    if extra is None:extra=json.loads(os.getenv('ATLAS_MODELS','[]'))
     providers={}
     for p in extra:
         if not isinstance(p,dict) or p.get('provider') not in PRESETS:raise ValueError('ATLAS_MODELS: provider 无效')
@@ -732,6 +732,7 @@ def review_retry(call):
 class Atlas:
     def __init__(self,path,providers=None):
         self.db=sqlite3.connect(path,check_same_thread=False)
+        self.research_dir=Path(path).absolute().parent/".agent-work"/Path(path).name.replace(":","_")
         self.lock=threading.RLock();self.pool=ThreadPoolExecutor(max_workers=2);self.active=set();self.stop_pending=set()
         self.providers=provider_table() if providers is None else providers
         self.db.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, updated TEXT, data TEXT)')
@@ -1074,8 +1075,11 @@ def serve(atlas,port):
                     if not 0<n<limit:return self.send(400,{'error':'无效请求大小'})
                     d=json.loads(self.rfile.read(n))
                     if not isinstance(d,dict):raise ValueError('需要 JSON 对象')
-                m=re.fullmatch(r'/api/agent(?:/([0-9a-f]{32})/(pause|stop|resume|step|apply|finish))?',path)
-                if m:return atlas.agent.api(*m.groups(),d if post else None,self.send)
+                m=re.fullmatch(r'/api/agent(?:/([0-9a-f]{32})/([a-z-]+))?',path)
+                if m:
+                    if post and (m[2] in ('approve','kill','unlock-eval') or m[2]=='redteam' and d.get('dispatch')) and origin!='http://'+host:
+                        return self.send(403,{'error':'签字、归档、重置和发送评审包须在本机工作台确认。'})
+                    return atlas.agent.api(*m.groups(),d if post else None,self.send)
                 m=re.fullmatch(r'/api/projects(?:/([0-9a-f]{32})(?:/([A-Za-z0-9.]+))?)?',path)
                 if m:return atlas.workspace.api(*m.groups(),d if post else None,self.send)
                 if path=='/api/experiments':
@@ -1088,7 +1092,7 @@ def serve(atlas,port):
                         return self.send(200,atlas.lab.get(i),extra={'Content-Disposition':f'attachment; filename="experiment-{i[:8]}.json"'})
                     if not post and not a:return self.send(200,atlas.lab.get(i))
                 if path=='/api/runs':return self.send(201,atlas.create(d)) if post else self.send(200,[{k:s[k] for k in ('id','question','status','mode','updated')} for s in atlas.list()])
-                if path=='/api/config' and not post:return self.send(200,{'version':'0.71','agent':atlas.agent.config(),'models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
+                if path=='/api/config' and not post:return self.send(200,{'version':'0.72','agent':atlas.agent.config(),'models':[{k:p[k] for k in ('id','name','provider','ready','model')} for p in atlas.providers.values()],'openalex':bool(os.getenv('OPENALEX_API_KEY')),'demo_question':DEMO_QUESTION,'case_question':CASE_QUESTION,'case_gap_check':CASE_GAP_CHECK})
                 m=re.fullmatch(r'/api/runs/([0-9a-f]{32})(?:/(continue|resume|stop|md|json))?',path)
                 if m:
                     i,a=m.groups()

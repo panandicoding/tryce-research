@@ -1,0 +1,23 @@
+{
+  "track": "mainstream_app",
+  "target_venue": "",
+  "contribution_type": "method",
+  "anchor_papers": [],
+  "plain_pitch": {"who_cares": "", "core_idea": "", "expected_table1": ""},
+  "premortem_rejects": [
+    {"attack": "", "mitigation": ""},
+    {"attack": "", "mitigation": ""},
+    {"attack": "", "mitigation": ""}
+  ],
+  "planned_models": [],
+  "planned_benchmarks": [],
+  "external_baselines": [],
+  "kill_criteria": {
+    "primary_metric": "",
+    "direction": "",
+    "min_gain_over_best_baseline": null,
+    "cost_budget_metric": "",
+    "max_cost_overhead_ratio": null,
+    "max_pilot_rounds": null
+  }
+}

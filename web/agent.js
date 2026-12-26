@@ -21,17 +21,18 @@ function agentNotice(){
  }
 }
 function showAgent(){
+ if(p.harness&&!newAuto)return drawStudy();
  if(!p.agent||newAuto){composeAgent();return}
  drawAgent();
  scheduleAgent();
 }
-function composeAgent(){
+function composeLegacy(){
  const cfg=config.agent;
  const available=config.models.filter(m=>m.ready&&!['retrieval','codex-cli'].includes(m.id));
  const defaultModel=model()?.id||available[0]?.id||(cfg.codex?'codex-cli':'retrieval');
  const engines=[...available.map(m=>[m.id,m.name+' · '+m.model]),...(cfg.codex?[['codex-cli','Codex · 当前登录账号']]:[]),['retrieval','轻量模式 · 文献检索基准']];
- $('#body').innerHTML=`<div class="autoGrid"><form class="panel stack composer" id="autoForm">
- <div class="line"><h2>你想研究什么？</h2>${tag('独立项目','green')}</div>
+ $('#studyComposer').innerHTML=`<div class="autoGrid"><form class="panel stack composer" id="autoForm">
+ <div class="line"><h2>教学沙箱</h2>${tag('NON_PUBLISHABLE','gold')}</div>
  <textarea id="direction" name="topic" rows="4" required maxlength="500" aria-label="研究方向" placeholder="例如，样本很少时，标签噪声对文本分类的影响"></textarea>
  <div class="actions topicExamples">${['长上下文中的检索偏差','标签噪声与少样本学习','时间序列预测的鲁棒性'].map(x=>button(x,'topicExample','','',x)).join('')}</div>
  <div class="pair"><label>研究模型<select name="engine">${engines.map(([k,n])=>opt(k,n,defaultModel)).join('')}</select></label>
@@ -73,7 +74,7 @@ function composeAgent(){
         if(file.size>800000)throw Error('CSV 过大。');
         csv=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
      }
-     p=await api('/api/agent',{topic:d.get('topic'),engine:engine.value,compute:node.value,expected:engineName(engine.value),
+     p=await api('/api/agent',{track:'legacy_sandbox',topic:d.get('topic'),engine:engine.value,compute:node.value,expected:engineName(engine.value),
        csv,fresh:!!d.get('fresh')&&!csv,modelConsent:true,remoteConsent:!!d.get('remoteConsent'),synthetic:!!d.get('synthetic'),
        timeout:+d.get('timeout'),rounds:+d.get('rounds'),papers:+d.get('papers'),gates:d.getAll('gate')});
      projects.unshift({id:p.id,title:p.title});newAuto=false;section='P1';experimentId=currentFig='';go('agent');
@@ -83,7 +84,7 @@ function composeAgent(){
  api('/api/agent').then(list=>{if(box.isConnected)box.innerHTML=jobList(list.slice(0,4))}).catch(failed);
 }
 function jobList(list){
- return list.map(j=>`<a class="jobLink" href="/?project=${j.id}#agent"><span>${esc(j.title)}</span><small>${states[j.status]} · ${config.agent.stages[j.stage]} · ${dt(j.updated)}</small></a>`).join('')||'<p>尚未启动任务。</p>';
+ return list.map(j=>`<a class="jobLink" href="/?project=${j.id}#agent"><span>${esc(j.title)}</span><small>${esc(j.track==='legacy_sandbox'?states[j.status]+' · 教学 · '+config.agent.stages[j.stage]:studyStage(j.stage))} · ${dt(j.updated)}</small></a>`).join('')||'<p>尚未启动任务。</p>';
 }
 function scheduleAgent(){
  clearTimeout(agentTimer);
@@ -143,7 +144,7 @@ function drawAgent(){
  const next=['code','run'].includes(a.stage)?' · R'+Math.min(a.trials.length+1,a.budget):['write','polish'].includes(a.stage)?' · '+p.sections[a.index].title:'';
  const progress=ks.filter(k=>k!=='done'&&(k!=='verify'||a.stage==='verify'||(a.fresh&&a.dataKind==='simulation')));
  $('#body').innerHTML=`<div class="stack"><section class="panel agentMain">
- <div class="line"><div class="row">${signalStatus(a)}<h2>${esc(p.title)}</h2></div><div class="actions">${controls(a)}</div></div>
+ <div class="line"><div class="row">${signalStatus(a)}<h2>${esc(p.title)}</h2>${tag('NON_PUBLISHABLE','gold')}</div><div class="actions">${controls(a)}</div></div>
  <div class="row meta">${esc(a.model)} · ${esc(a.nodeName)} · ${a.trials.length} / ${a.budget} 轮 · 已发出 ${a.calls.length} 次模型请求 · ${esc(dt(a.started))} 开始</div>
  <div class="strides">${progress.map(k=>`<div class="${ks.indexOf(k)<idx?'passed':ks.indexOf(k)===idx?'present':''}">${stages[k]}</div>`).join('')}</div>
  <div class="autoInfo"><strong>${stages[a.stage]}${esc(next)}</strong>　${esc(a.error||a.events.at(-1)?.text)}</div>
@@ -221,6 +222,7 @@ function intervention(){
  }
 }
 async function autoAction(act,id){
+ if(act.startsWith('study'))return studyAction(act,id);
  switch(act){
  case 'newAuto':newAuto=true;return render();
  case 'topicExample':$('#direction').value=id;return $('#direction').focus();
@@ -242,4 +244,263 @@ async function autoAction(act,id){
  }
  default:return flowAction(act,id);
  }
+}
+
+
+const studyLabels=['立题锚定','基线锁定','预实验','全量矩阵','论文体检','红队终审','投稿包','止损归档'];
+const studyTracks={mainstream_app:['主流应用','真实基准与外部基线','experiment'],pure_theory:['纯理论','证明与数值验证','idea'],legacy_sandbox:['教学沙箱','旧版自动研究','layers']};
+const studyIndex=s=>config.agent.harness.stages.indexOf(s);
+const studyStage=s=>s==='KILLED_ARCHIVED'?'已归档':s.slice(0,2)+' · '+studyLabels[studyIndex(s)];
+function studyCaption(){
+ const h=p.harness;
+ return [studyTracks[h.track][0],h.venue,studyStage(h.current_stage),'版本 '+p.rev].join('  ·  ');
+}
+function studyNav(){
+ return '<div class="railTitle">研究项目</div>'+button('Auto Research','go','agent','nav','agent')+
+  (newAuto?'':[['idea','立题与锚点','studyTopic'],['experiment','基线与回执','studyData'],['layers','实验账本','studyLog'],['review','红队审查','studyReview']]
+  .map(([ic,name,key])=>button(name,'studyJump',ic,'nav',key)).join(''))+
+  '<div class="railTitle">工作台</div>'+button('切换项目','projects','folder','nav')+
+  '<a class="nav" href="/literature">'+icon('source')+'文献检索</a>';
+}
+function studyChecks(state={}){
+ return `<div class="gateSet studyChecks">${config.agent.harness.mandatory.map(k=>`<label class="check"><input checked disabled type="checkbox">${k} ${studyLabels[Number(k[1])]} · ${({invalid:'重签',signed:'已签'})[state[k]]||'必签'}</label>`).join('')}</div>`;
+}
+function composeAgent(){
+ $('#body').innerHTML=`<div class="stack"><div class="trackPicker" role="radiogroup" aria-label="研究赛道">
+ ${Object.entries(studyTracks).map(([id,[title,desc,ic]],i)=>`<label><input type="radio" name="track" value="${id}" ${i?'':'checked'}>
+ ${icon(ic)}<span>${title}<small>${desc}</small></span></label>`).join('')}</div><div id="studyComposer"></div></div>`;
+ function switchTrack(){
+  const topic=$('#direction')?.value||'',track=$('input[name=track]:checked').value;
+  if(track==='legacy_sandbox')composeLegacy();else composeStudy(track);
+  $('#direction').value=topic;
+ }
+ for(const item of document.querySelectorAll('.trackPicker input'))item.onchange=switchTrack;
+ switchTrack();
+}
+function composeStudy(track){
+ const models=[['codex','Codex','codex'],['openai','OpenAI','gpt-6'],['google','Google','gemini-3-pro'],['anthropic','Anthropic','claude-4-opus'],
+  ...config.models.filter(x=>x.ready).map(m=>['atlas:'+m.id,m.name+' · 本机配置',m.model])];
+ function modelFields(role,label,selected){
+  return `<div class="pair"><label>${label}<select name="${role}_provider">${models.map(([id,title])=>opt(id,title,selected)).join('')}</select></label>
+   <label>模型 ID<input name="${role}_model" maxlength="160" required></label></div>`;
+ }
+ $('#studyComposer').innerHTML=`<div class="autoGrid"><form class="panel stack composer studyForm" id="studyForm">
+ <div class="line"><h2>研究方向</h2>${tag('本机项目','green')}</div>
+ <textarea name="topic" id="direction" rows="3" required maxlength="500" aria-label="研究方向" placeholder="描述要解决的问题、研究对象和预期贡献"></textarea>
+ <div class="pair"><label>目标会议或期刊<select name="venue">${config.agent.harness.venues.map(v=>opt(v,v,'ACL')).join('')}</select></label>
+ <label>投稿年份（可选）<input name="year" inputmode="numeric" maxlength="4" pattern="20[0-9]{2}" placeholder="YYYY"></label></div>
+ <hr><h3>跨模型审查</h3>${modelFields('main','主研究模型','codex')}${modelFields('redteam','独立红队','google')}
+ <small>请选择实际使用的主模型。红队必须来自另一模型家族，最多审查两轮。模型 ID 可修改，本机配置从「模型与设置」读取。</small>
+ <div class="line"><small>创建仅写入本机，不发送材料。</small><button class="primary" type="submit">创建研究项目 ${icon('arrow')}</button></div></form>
+ <div class="stack"><section class="panel studyGuide"><h2>阶段与人工签字</h2>
+ ${[['01','立题与基线',track==='pure_theory'?'仅证明的课题留在 S0 人审。进入实验阶段需预注册数值验证。':'选取近期顶会论文，预注册主指标、预算与止损线。'],
+ ['02','预实验与全量验证','锁定评估代码，核验回执和基线。留出集只提交一次。'],['03','写作与交付','从正式结果生成表格，编译匿名论文，交由异构模型独立审查。']]
+ .map(([i,t,d])=>`<div><b>${i}</b><div><strong>${t}</strong><p>${d}</p></div></div>`).join('')}
+ ${studyChecks()}<small>三个签字点已锁定。实验由本地终端发起，云端费用须单独确认。</small></section>
+ <section class="panel"><div class="line"><h2>最近任务</h2>${button('全部','autoHistory','arrow','plain')}</div><div id="recents"></div></section></div></div>`;
+ const f=$('#studyForm'),box=$('#recents');
+ for(const role of ['main','redteam']){
+   const select=f.elements[role+'_provider'],field=f.elements[role+'_model'];
+   select.onchange=()=>{field.value=models.find(m=>m[0]===select.value)[2];field.readOnly=select.value.startsWith('atlas:')};
+   select.onchange();
+ }
+ f.onsubmit=ev=>{
+  ev.preventDefault();
+  lock(async()=>{
+   const {topic,venue,year,...providers}=Object.fromEntries(new FormData(f));
+   p=await api('/api/agent',{track,topic:topic.trim().replace(/\s+/g,' '),venue:venue+year,providers});
+   projects.unshift({id:p.id,title:p.title});section='P1';experimentId=currentFig='';go('agent');
+  },ev.submitter);
+ };
+ api('/api/agent').then(list=>{if(box.isConnected)box.innerHTML=jobList(list.slice(0,4))}).catch(failed);
+}
+
+
+function studyTable(headers,rows,empty){
+ return rows.length?`<div class="scroll"><table><thead><tr>${headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead>
+ <tbody>${rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:`<p class="studyEmpty">${esc(empty)}</p>`;
+}
+const studyBtn=(label,key,cls='')=>button(label,'studyDo','',cls,key);
+function studyControls(h,i){
+ if(i>=6)return '';
+ const key='S'+i,signed=h.approvals[key]==='signed';
+ let items='';
+ if(i===0)items+=button('填写立题契约','studyEdit','write',!h.topic.anchor_papers?.length?'primary':'')+button('JSON','studyJson');
+ if(i===1&&!h.locked)items+=studyBtn('核验并锁定评估','lock-eval','primary');
+ if(i===2&&!signed&&h.blocker!=='human approval required: S2')items+=studyBtn('提交预实验回执','submit','primary');
+ if(i===3)items+=studyBtn('提交矩阵与留出集','submit','primary');
+ if(i===4||i===5)items+=studyBtn('初始化模板','init-paper')+studyBtn('更新表格','render-tables')+studyBtn('论文体检','audit-paper');
+ if(i===5&&h.review.rounds<2&&h.review.verdict!=='PASS'){
+  items+=studyBtn('预览红队包','redteam');
+  if(h.review.preview_sha256)items+=button('确认发送评审','studySend','review','primary');
+ }
+ if(h.artifact&&!signed&&(h.blocker?.includes('human approval')||h.approvals[key]==='invalid'||h.blocker?.includes('proof-only')))items+=button('人工签字 · Approve Stage','studySign','write',
+   h.blocker?.includes('human approval')||h.approvals[key]==='invalid'?'primary':'');
+ if(i!==3&&h.gate==='PASS')items+=studyBtn(i===5?'生成匿名投稿包':'进入下一阶段','transition','primary');
+ return `<div class="actions">${items}</div>`;
+}
+function studyReceipt(r){
+ if(r.gate!=='PASS')return `<p class="studyEmpty">${esc(r.blocker||'尚无正式运行回执')}</p>`;
+ const percent=n=>(100*n/r.n_total).toFixed(1)+'%';
+ return `<p>${esc(r.stage.slice(0,2))} · ${esc(r.run_id)} · ${esc(r.dtype)}</p><div class="receiptGrid">${[
+  ['预检','通过'],['解析失败',percent(r.parse_fails)],['截断',percent(r.truncations)],
+  ['收敛警告',r.convergence_warnings],['有效样本',r.n_effective+' / '+r.n_total],['独立集群',r.cluster_ci95.n_clusters]]
+ .map(([k,v])=>`<div><small>${k}</small><strong>${esc(v)}</strong></div>`).join('')}</div>`;
+}
+const studyLine=value=>value.trim().replace(/\s+/g,' ');
+const studyErrors={
+ 'possible credential in project data':'材料中疑似含有凭据，请移除后再保存。',
+ 'response only after first S5 review':'仅可在 S5 首轮红队阻断后保存答复。',
+ 'response requires a blocked review':'当前评审未被阻断，无需填写答复。',
+ 'missing point-by-point defect response':'请按顺序逐条答复所有阻断项，每项至少 10 个字符。',
+ 'revision and a new G4 audit required after BLOCK':'请修改稿件并重新通过论文体检，再预览第二轮评审包。',
+ 'missing reviews/response_r1.md':'请先在跨模型红队面板逐条答复。',
+ 'review preview changed':'评审材料或答复已更新，请重新生成预览。',
+ 'anchor_papers: need at least 3 entries':'还需登记至少 3 篇锚点论文。',
+ 'G0: need three distinct accepted anchors dated this or last calendar year':'请提供 3 篇本年度或上一年度正式发表的不同论文。',
+ 'red team must be a different model family':'主模型与红队同族，请改选其他模型家族。',
+ 'provider and model family disagree':'模型 ID 与所选提供方不符。',
+ 'G2: no qualifying pilot':'预实验尚未达到预注册的收益与成本要求。',
+ 'missing eval_lock.json':'请先在本机准备基线证据，然后锁定评估。',
+ 'Judge result changed or not submitted':'留出集尚未正式绑定。请在三份矩阵证据齐备后提交。',
+ 'no passing independent review':'需通过独立红队审查并完成最终签字。',
+ 'missing supported review provider credential':'该模型尚未配置凭据，请检查本机模型设置。',
+ 'approval declined':'签字确认文字与当前证据不一致。',
+ 'review dispatch declined':'评审包确认文字不匹配。'
+};
+function drawStudy(){
+ const h=p.harness,i=studyIndex(h.current_stage),r=h.receipt,rev=h.review,models=rev.providers,t=h.topic;
+ const steps=['补齐三篇近期顶会锚点、核心贡献和预注册计划，再提交给人类签字。','在项目目录准备 eval_harness 与 s1_baselines.json，核验至少两条强基线。',
+ '只在开发集上迭代 method。提交回执后核对收益与成本，再决定是否冻结。','完成全量对比、消融和配对留出评估。首次提交会绑定留出集，即使失败也不能重提。',
+ '先检索并核验引文，再初始化模板，编辑 paper/main.tex，生成表格并执行体检。','先预览再确认发送。收到阻断项后逐条答复，修订稿件并重新体检。',
+ '匿名投稿包已生成，请在本机核对后自行提交。','项目已终止，保留全部记录。'];
+ const waiting=h.blocker?.includes('human approval'),anchors=t.anchor_papers||[],base=h.baselines;
+ const status=i===7?'已归档':i===6?'已交付':waiting?'等待签字':h.gate==='PASS'?'允许推进':h.gate==='IN_PROGRESS'?'迭代中':'待补齐';
+ $('#body').innerHTML=`<div class="stack studyDetail"><section class="panel studyLead">
+ <ol class="studyStages" aria-label="研究进度">${studyLabels.map((x,n)=>`<li class="${n===i?'current':n<i&&i!==7?'past':''}" ${n===i?'aria-current="step"':''}><b>${n===7?'×':'S'+n}</b>${x}</li>`).join('')}</ol>
+ <div class="line"><div class="actions"><h2>${esc(studyStage(h.current_stage))}</h2>${tag(status,h.gate==='PASS'?'green':'gold')}</div>
+ ${i<6?button('终止 · Kill & Archive','studyKill','','studyKill'):''}</div>
+ <p>${esc(steps[i])} ${esc(h.reason||h.bundle||'')}</p>
+ ${h.blocker?`<div class="studyBlock">${waiting?'请本人核对当前证据并签字。':esc(studyErrors[h.blocker]||h.blocker)}</div>`:''}
+ ${studyControls(h,i)}${studyChecks(h.approvals)}
+ <details><summary>本机目录与阶段任务 ${h.packet?'· 已生成 CURRENT_TASK.md':''}</summary>
+ <p>${esc(p.question)}</p><code>${esc(h.root)}</code>
+ <p>从 TryceResearch 目录运行以下命令查看状态。编辑证据后点击「刷新证据」。云端实验仅在终端逐次确认。</p>
+ <code>python -m harness_core.cli status "${esc(h.root)}"</code>
+ <div class="actions">${i<6?studyBtn('生成阶段任务','advance'):''}${h.locked&&i>=1&&i<=4?button('重置评估','studyReset'):''}</div></details></section>
+ <section class="panel" id="studyTopic"><div class="line"><h2>立题锚点</h2><div class="actions">${tag(anchors.length+' 篇')}${button('查看契约','studyRead','source','plain')}</div></div>
+ ${t.plain_pitch?.core_idea?`<p>${esc(t.plain_pitch.core_idea)}</p>`:''}
+ <div class="anchorCards">${(anchors.length?anchors:[null,null,null]).map((a,j)=>a?
+ `<article>${tag(a.venue+' '+a.year,'green')}<strong>${esc(a.title)}</strong><small>${esc(a.doi_or_arxiv)}</small><p>${esc([a.proposed_method,...a.baselines_used].filter(Boolean).join(' · '))}</p><small>${esc(a.benchmarks_used.join(' · '))}</small></article>`:
+ `<article class="absent"><b>0${j+1}</b><span>${['近期正式论文','独立来源与基线','方法和基准依据'][j]}</span></article>`).join('')}</div></section>
+ <div class="studySplit" id="studyData"><section class="panel"><div class="line"><h2>外部基线对比</h2>${tag(h.locked?'评估已锁定':'待锁定')}</div>
+ ${studyTable(['方法','模型','基准',t.kill_criteria?.primary_metric||'主指标','有效 n',t.kill_criteria?.cost_budget_metric||'成本'],
+ base.map(b=>[(b.best?'★ ':'')+b.method,b.model,b.benchmark,fmt(b.primary),b.n,fmt(b.cost)]),'等待 S1 正式结果。仅展示通过校验的基线。')}</section>
+ <section class="panel"><div class="line"><h2>运行回执</h2><span class="receiptLamp ${r.gate}">${({PASS:'健康',FAIL:'异常',EMPTY:'未运行'})[r.gate]}</span></div>
+ <small>run_receipt · 最近核验</small>${studyReceipt(r)}</section></div>
+ <section class="panel" id="studyLog"><div class="line"><h2>实验账本</h2><small>experiments.tsv</small></div>
+ ${studyTable(['时间','运行 ID','决策','主指标','增益','成本','方法 SHA256'],h.ledger.slice(1).map(line=>line.split('\t')),'提交实验后将在这里记录保留、回退和止损决策。')}</section>
+ <section class="panel" id="studyReview"><div class="line"><h2>跨模型红队</h2>${tag((rev.verdict||'未出结论')+' · '+rev.rounds+' / 2',rev.verdict==='PASS'?'green':'gold')}</div>
+ ${models?`<div class="actions">${tag(models.main_model)}${icon('arrow')}${tag(models.redteam_model)}<small>异构模型 · 无评分</small></div>`:''}
+ ${rev.blocker?`<p class="studyBlock">${esc(studyErrors[rev.blocker]||rev.blocker)}</p>`:''}
+ ${rev.reasons.map(x=>`<p><strong>${esc(x.dimension)}</strong> · ${esc(x.reason)} <small>${esc(x.evidence_ref)}</small></p>`).join('')}
+ ${rev.defects.map(x=>`<div class="studyBlock">${esc(x.severity+' · '+x.location)}<p>${esc(x.issue)}</p>${esc(x.required_fix)}</div>`).join('')}
+ ${i===5&&rev.rounds===1&&rev.verdict==='BLOCK'?`<div class="actions">${button('填写逐条答复','studyRespond','write','tinted')}<small>${rev.responses?'已保存答复。请确认修稿并重新体检，随后更新评审预览。':'保存每项修复说明，修稿后重新体检。'}</small></div>`:''}
+ ${rev.rounds===2&&rev.verdict==='BLOCK'?'<p>轮次已用尽，请由人类处理或终止项目。</p>':''}</section></div>`;
+}
+
+
+async function studyRequest(action,fields={}){
+ const path='/api/agent/'+p.id+'/';
+ try{p=await api(path+action,{rev:p.rev,...fields})}
+ catch(error){
+  // A failed Judge submission or review may still have consumed its one-shot attempt.
+  if(['submit','redteam','audit-paper'].includes(action)){
+   try{p=await api(path+'status');render()}catch{ /* keep the original blocker */ }
+  }
+  throw error;
+ }
+ toast('证据已更新 · '+studyStage(p.harness.current_stage));
+}
+function studyAction(act,id){
+ const h=p.harness,stage=h?.current_stage.slice(0,2);
+ const confirm=(title,info,challenge,label,action,data,extra='')=>form(title,
+   `<p>${esc(info)}</p>${extra}<div class="studyBlock">请本人核对材料并输入 <b>${esc(challenge)}</b></div>${input('confirmation','确认文字')}`,
+   label,d=>{
+    d.confirmation=d.confirmation.trim();
+    for(const key of ['reason','note'])if(key in d)d[key]=studyLine(d[key]);
+    return studyRequest(action,{...d,...data});
+   });
+ switch(act){
+ case 'studyJump':rail(false);document.getElementById(id)?.scrollIntoView({block:'start'});return;
+ case 'studyRefresh':return api('/api/agent/'+p.id+'/status').then(x=>{p=x;render();toast('已核对本机证据')});
+ case 'studyDo':
+  if(id==='submit'&&stage==='S3')return form('首次提交留出集','<p>此次提交将绑定留出集。即使未通过也无法重提。请先核对全量、消融和留出集结果。</p>','绑定并核验',()=>studyRequest(id));
+  return studyRequest(id).then(render);
+ case 'studyRead':return openDialog('S0 · 立题契约',`<pre>${esc(JSON.stringify(h.topic,null,2))}</pre>`,true);
+ case 'studyEdit':return topicForm(h.topic);
+ case 'studyJson':return form('导入立题契约',area('json','完整 S0_topic.json',JSON.stringify(h.topic,null,2),19,300000),'校验并保存',
+  d=>studyRequest('save-topic',{topic:JSON.parse(d.json)}),true);
+ case 'studyRespond':{
+  const {defects,responses=[]}=h.review;
+  return form('第 1 轮 · 逐条答复','<p>逐项说明在稿件何处做了哪些修正，每项至少 10 个字符。</p>'+
+   defects.map((x,i)=>area('reply'+i,`[${i+1}] ${x.location} · ${x.issue}`,responses[i]||'',3,4000)).join(''),
+   '保存答复',d=>studyRequest('save-response',{response:defects.map((_,i)=>`[${i+1}] ${studyLine(d['reply'+i])}`).join('\n')}),true);
+ }
+ case 'studySign':return confirm('人工签字 · '+stage,h.artifact.name+' · SHA256 '+h.artifact.sha256,
+  'APPROVE '+stage+' '+h.artifact.sha256.slice(0,12),'本人签字','approve',{stage},
+  `<p>请先在本机目录查阅签字文件。文件发生变化后签字自动失效。</p>${area('note','核验依据','',3,500)}`);
+ case 'studySend':return confirm('发送独立红队审查','请先查阅 reviews/preview.json。将向 '+h.review.providers.redteam_provider+' / '+h.review.providers.redteam_model+' 发送匿名稿、引文、立题契约与五份结果包。可能计费，失败也占用本轮。',
+  'REVIEW '+h.review.preview_sha256.slice(0,12),'确认发送','redteam',{dispatch:true});
+ case 'studyKill':return confirm('终止并归档','此操作无法撤销。已在云端运行的任务需要单独停止。','KILL '+p.id.slice(0,8),'终止并归档','kill',{},area('reason','止损原因','',3,500));
+ case 'studyReset':return form('重置评估','<p>回退到 S1，作废旧结果与 S2 签字，必须换用新的留出集。</p>'+area('reason','评估缺陷','',3,500),'确认重置',d=>studyRequest('unlock-eval',{reason:studyLine(d.reason)}));
+ }
+}
+function baselineLabel(b,papers){
+ const key=b.source_id.toLowerCase();
+ const i=papers.findIndex(a=>[a.id,a.doi_or_arxiv].some(x=>x?.toLowerCase()===key));
+ return b.name+' | '+(i<0?'':i+1);
+}
+function baselineRows(value,papers){
+ return value.split(/\r?\n/).map(studyLine).filter(Boolean).map(row=>{
+  const parts=row.split(/[|｜]/).map(studyLine);
+  const [name,n]=parts;
+  if(parts.length!==2||!name||!/^[1-9]\d*$/.test(n)||!papers[Number(n)-1])
+   throw Error('每行填写「方法名 | 锚点序号」，请核对方法名和序号。');
+  return {name,source_id:papers[Number(n)-1].id};
+ });
+}
+function topicForm(t){
+ const pitch=t.plain_pitch,app=t.track==='mainstream_app',k=t.kill_criteria||{};
+ const list=v=>(v||[]).join(', '),split=v=>v.split(/[,，]/).map(x=>x.trim()).filter(Boolean);
+ const papers=t.anchor_papers.length?t.anchor_papers:[{},{},{}];
+ const fields=papers.map((a,i)=>{
+  const key='p'+i;
+  return `<fieldset class="anchorInput stack"><legend>锚点 ${i+1}</legend>${input(key+'title','标题',a.title,500)}
+  <div class="pair">${input(key+'venue','正式会议',a.venue,30,'ACL')}${input(key+'year','年份',a.year,4,'YYYY')}</div>
+  ${input(key+'ref','DOI 或 arXiv ID',a.doi_or_arxiv,240)}
+  <div class="pair">${input(key+'models','使用模型',list(a.models_used),500,'',app)}${input(key+'bench','基准',list(a.benchmarks_used),500,'',app)}</div>
+  <div class="pair">${input(key+'method','提出的方法（可选）',a.proposed_method,150,'',false)}${input(key+'base','使用的基线',list(a.baselines_used),500,'',false)}</div></fieldset>`;
+ }).join('');
+ const plan=t.kill_criteria?`<h3>预注册实验</h3><div class="pair">${input('models','计划模型',list(t.planned_models),1000)}${input('bench','计划基准',list(t.planned_benchmarks),1000)}</div>
+ ${area('base','外部基线 · 每行写方法名和锚点序号，用 | 分隔',t.external_baselines.map(b=>baselineLabel(b,papers)).join('\n'),3,2000,'方法 A | 1\n方法 B | 2')}
+ <div class="pair">${input('metric','主指标',k.primary_metric)}<label>优化方向<select name="direction">${opt('max','越大越好',k.direction)}${opt('min','越小越好',k.direction)}</select></label></div>
+ <div class="pair">${input('gain','相对最强基线的最低增益',k.min_gain_over_best_baseline)}<label>成本单位<select name="cost">${['tokens','latency_ms','gpu_sec','usd'].map(x=>opt(x,x,k.cost_budget_metric)).join('')}</select></label></div>
+ <div class="pair">${input('ratio','成本倍率上限',k.max_cost_overhead_ratio)}${input('rounds','预实验上限（3–12 轮）',k.max_pilot_rounds)}</div>`:'';
+ form('S0 · 立题契约',`<small>填写三篇本年度或上一年度正式论文。多个模型、基准或方法用逗号分隔。更多锚点、审计类贡献或纯理论数值验证可用 JSON 导入。</small>
+ ${area('who','服务对象和问题 · 20–600 字',pitch.who_cares,2,600)}${area('idea','核心想法 · 20–600 字',pitch.core_idea,2,600)}${area('table','预期主表结论 · 20–600 字',pitch.expected_table1,2,600)}
+ ${fields}${plan}<h3>预判拒稿风险</h3>${t.premortem_rejects.map((r,i)=>`<div class="pair">${input('a'+i,'质疑 '+(i+1),r.attack,500)}${input('m'+i,'具体改进',r.mitigation,500)}</div>`).join('')}`,'校验并保存',d=>{
+   for(const key of Object.keys(d))if(key!=='base')d[key]=studyLine(d[key]);
+   const topic={...t,plain_pitch:{who_cares:d.who,core_idea:d.idea,expected_table1:d.table},
+    premortem_rejects:t.premortem_rejects.map((_,i)=>({attack:d['a'+i],mitigation:d['m'+i]})),
+    anchor_papers:papers.map((a,i)=>{
+     const v=key=>d['p'+i+key];
+     return {id:a.id||'A'+(i+1),title:v('title'),venue:v('venue'),year:+v('year'),doi_or_arxiv:v('ref'),models_used:split(v('models')),
+      benchmarks_used:split(v('bench')),baselines_used:split(v('base')),...(v('method')?{proposed_method:v('method')}:{})};
+    })};
+   if(plan)Object.assign(topic,{planned_models:split(d.models),planned_benchmarks:split(d.bench),
+    external_baselines:baselineRows(d.base,topic.anchor_papers),kill_criteria:{primary_metric:d.metric,direction:d.direction,min_gain_over_best_baseline:+d.gain,
+       cost_budget_metric:d.cost,max_cost_overhead_ratio:+d.ratio,max_pilot_rounds:+d.rounds}});
+   return studyRequest('save-topic',{topic});
+ },true);
 }

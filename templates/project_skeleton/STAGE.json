@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "track": "mainstream_app",
+  "venue": "",
+  "current_stage": "S0_TOPIC_ANCHOR",
+  "history": [],
+  "human_approvals": {},
+  "redteam_rounds": 0,
+  "reviews": [],
+  "audit_sha256": null,
+  "bibliography_sha256": null,
+  "lock_sha256": null,
+  "baseline_sha256": null,
+  "pilot_sha256": null,
+  "ledger_sha256": null,
+  "incumbent_sha256": null,
+  "rounds": 0,
+  "judge_sha256": null,
+  "matrix_sha256": null,
+  "cloud_matrix": {},
+  "used_run_ids": [],
+  "used_judges": []
+}

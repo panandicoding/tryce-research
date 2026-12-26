@@ -6,6 +6,8 @@ import shutil
 import threading
 import time
 
+from harness_core import require, safe, writer
+from harness_core import redteam, web_bridge as bridge
 import agent_compute as compute
 import agent_methods as methods
 from workspace import project, edit, now, field, source_record, find, Conflict, checks, CITE
@@ -104,7 +106,7 @@ class Agent:
 
     def config(self):
         return dict(nodes=compute.options(self.nodes),codex=bool(shutil.which("codex")),stages=STAGES,
-                    seeds=compute.SEEDS,maxCalls=MAX_CALLS)
+                    seeds=compute.SEEDS,maxCalls=MAX_CALLS,harness=bridge.settings())
 
     def save(self,p):
         p["updated"]=now()
@@ -116,17 +118,70 @@ class Agent:
             if d is None:
                 with self.lock:
                     items=[]
-                    rows=self.ws.db.execute("SELECT id FROM projects WHERE data LIKE '%\"agent\":%' ORDER BY updated DESC").fetchall()
+                    rows=self.ws.db.execute("SELECT id FROM projects WHERE data LIKE '%\"agent\":%' "
+                                            "OR data LIKE '%\"harness\":%' ORDER BY updated DESC").fetchall()
                     for k, in rows:
                         p=self.ws.get(k)
-                        if "agent" in p:
+                        if "harness" in p:
+                            h=p["harness"]
+                            items.append(dict(id=k,title=p["title"],updated=p["updated"],track=h["track"],
+                                              stage=h["stage"],rounds=h["rounds"]))
+                        elif "agent" in p:
                             items.append(dict(id=k,title=p["title"],updated=p["updated"],status=p["agent"]["status"],
-                                              stage=p["agent"]["stage"],rounds=len(p["agent"]["trials"])))
+                                              stage=p["agent"]["stage"],rounds=len(p["agent"]["trials"]),
+                                              track="legacy_sandbox",publication="NON_PUBLISHABLE"))
                 return send(200,items)
-            return send(201,self.ws.public(self.create(d)))
-        if d is not None:
+            # Unversioned v0.71 requests supplied an execution engine.
+            track=d.get("track","legacy_sandbox" if "engine" in d else "mainstream_app")
+            if track=="legacy_sandbox":
+                return send(201,self.ws.public(self.create(d)))
+            return send(201,self.atlas.pool.submit(self.new_study,dict(d,track=track)).result())
+        if "harness" in self.ws.get(ident):
+            if (d is None and action=="status") or (d is not None and action in bridge.ACTIONS):
+                return send(200,self.atlas.pool.submit(self.study,ident,action,d).result())
+            raise KeyError(action)
+        if d is not None and action in ("pause","stop","resume","step","apply","finish"):
             return send(200,self.ws.public(self.control(ident,action,d)))
         raise KeyError(action)
+
+    def study_root(self,ident):
+        require(re.fullmatch("[0-9a-f]{32}",ident),"invalid project ID")
+        folder=self.atlas.research_dir
+        safe(folder.parent)
+        return safe(safe(folder)/ident)
+
+    def new_study(self,d):
+        p=project(dict(question=field(d,"topic",500),venue=field(d,"venue",50)))
+        root=self.study_root(p["id"])
+        with redteam.using_profiles(self.atlas.providers):
+            bridge.create(root,d)
+            with writer(root):
+                view=bridge.view(root)
+                p["harness"]=dict(stamp=bridge.fingerprint(root),stage=view["current_stage"],
+                                  track=view["track"],rounds=0)
+                with self.lock,self.ws.db:
+                    self.ws.store(p)
+        return self.ws.public(p)|dict(harness=view)
+
+    def study(self,ident,action,d):
+        # The file lock is shared with CLI. Never hold the SQLite mutex during TeX or model I/O.
+        root=self.study_root(ident)
+        with writer(root),redteam.using_profiles(self.atlas.providers):
+            p=self.ws.get(ident)
+            h=p["harness"]
+            before=bridge.fingerprint(root)
+            if d is not None:
+                if type(d.get("rev")) is not int or d["rev"]!=p["rev"] or before!=h["stamp"]:
+                    raise Conflict("版本或证据已更新，请刷新并重新核对。")
+                bridge.perform(root,action,d)
+            view=bridge.view(root)
+            stamp=bridge.fingerprint(root)
+            require(view["track"]==h["track"] and view["venue"]==p["venue"],"project identity changed")
+            if d is not None or stamp!=h["stamp"]:
+                h.update(stamp=stamp,stage=view["current_stage"],rounds=view["rounds"])
+                with self.lock,self.ws.db:
+                    self.save(p)
+        return self.ws.public(p)|dict(harness=view)
 
     def create(self,d):
         question=field(d,"topic",500)
@@ -144,7 +199,7 @@ class Agent:
             raise ValueError("自带数据请选择完整研究模型。")
         cols,records=csv_records(raw) if raw else ([],[])
         p=project(dict(question=question))
-        a=p["agent"]=dict(engine=engine,model=model,compute=node,nodeName="本机 CPU · 内置程序" if engine==BENCH else cfg["name"],kind=cfg["kind"],
+        a=p["agent"]=dict(track="legacy_sandbox",publication="NON_PUBLISHABLE",engine=engine,model=model,compute=node,nodeName="本机 CPU · 内置程序" if engine==BENCH else cfg["name"],kind=cfg["kind"],
             nodeHash=fingerprint(cfg),profileHash=self.profile_hash(engine),stage="scope",status="running",started=now(),
             budget=integer(d,"rounds",3,2,6),timeout=integer(d,"timeout",120,30,1800),gates=gate_list(d),
             notes=[],trials=[],errors=[],events=[],calls=[],columns=cols,data=records,selected=[],

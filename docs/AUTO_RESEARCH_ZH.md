@@ -1,83 +1,163 @@
-# Auto Research 使用指南
+# Tryce Research 使用指南
 
-[首页](../README.md) · [English](AUTO_RESEARCH_EN.md) · [手动工作台](WORKSPACE_ZH.md) · [算力示例](../compute.example.json)
+[首页](../README.md) · [English](AUTO_RESEARCH_EN.md) · [算力配置](#compute) · [门禁排查](#checks) · [手动工作台](WORKSPACE_ZH.md)
 
-## 从一句研究方向开始
+## 第一次运行
 
-1. 完成下方的一次性设置，运行 `python launch.py`，保持终端开启。
-2. 打开 [Auto Research](http://127.0.0.1:8765/#agent)。已有任务时点击「新建任务」。输入一个方向，例如「小样本回归中，异常值比例如何影响估计误差」。系统会为它单独建项目。
-3. 核对「研究模型」和「计算节点」。默认使用本机 CPU。点击「启动自主研究」后允许工作台连续调用选定模型。使用远程 GPU 时另行确认数据发送和额度使用。
-4. 在任务页查看来源、假设、方案、程序、逐轮分数和运行记录。默认连续执行，完成后选择「打开论文」「审稿与交付」或「导出」。
+用 Python 3.12、Git 和单独的虚拟环境。从仓库根目录启动。S4 和完整测试还需安装带 `pdflatex`、`bibtex` 的 TeX 发行版，并把两个程序加入 PATH。`pypdf` 由依赖文件安装。
 
-只体验流程时，可以跳过模型和运行环境安装，用 Python 3.10+ 启动，选择「轻量模式 · 文献检索基准」，输入 `long context retrieval`。内置算法用部分标题检索配对摘要，比较词频、逆文档频率权重和词组长度，按三次随机采样的平均倒数排名选优。至少需要四篇带摘要的文献。该模式只回答检索匹配问题，报告来自模板。
-
-<a name="model"></a>
-
-## 完整模式的一次性设置
-
-使用 Python 3.11 或更高版本。从项目根目录执行以下命令，Windows 也可以用 `py -3`，macOS 与 Linux 通常使用 `python3`。使用同一个解释器安装与启动。
+| 系统 | 创建环境 | 激活环境 |
+|---|---|---|
+| Windows PowerShell | `py -3.12 -m venv .venv` | `.\.venv\Scripts\Activate.ps1` |
+| macOS / Linux | `python3.12 -m venv .venv` | `source .venv/bin/activate` |
 
 ```sh
-python -m pip install --target .tryce-runtime -r requirements-agent.txt
+python -m pip install -r requirements-agent.txt
 python launch.py
 ```
 
-第一条命令安装本机 CPU 用的 [wasi-python](https://pypi.org/project/wasi-python/) 和 Wasmtime。程序在独立的 WebAssembly 环境中运行，可用标准库和 NumPy 等内置包，限制内存为 1 GiB，未挂载项目目录。只使用 GPU 的用户可跳过这一步。模型与实验算力分别选择。
+1. 进入 [Auto Research](http://127.0.0.1:8765/?new=study#agent)，填写研究问题，选择目标会议、实际使用的主模型和另一家族的红队模型。创建只在本机写入文件。
+2. 在项目页展开 **本机目录与阶段任务**。以下命令中的 `PROJECT_DIR` 都换成该目录，保留引号。终端修改后点 **刷新证据**。同一项目的 Web 操作和 CLI 写入互斥。
+3. 在 **填写立题契约** 中录入锚点和标准。随时用 `status` 查首个阻断项，用 `advance` 更新 `CURRENT_TASK.md`。把当前任务交给外部编码代理时，只提供该阶段可见材料和必要写权限。
+4. 正式研究需要研究者或外部代理准备评测代码、数据和文稿。若想体验连续调研、写代码、画图与双语初稿，选择 [教学沙箱](SANDBOX_ZH.md)，其结果标为 `NON_PUBLISHABLE`。
 
-- **Codex CLI**　使用已安装并登录的 [Codex CLI](https://developers.openai.com/codex/noninteractive/)。先在启动工作台的同一终端检查 `codex login status`。列表出现 Codex 仅说明命令可见。工作台调用 `codex exec`，使用临时工作目录与只读模式，关闭子代理、Shell、应用、插件和网络搜索。若旧版本不识别参数，请更新 CLI 或改用兼容模型。
-- **本地模型或 API**　按[模型指南](USER_GUIDE.md#models)复制 [models.example.json](../models.example.json) 为 `local-models.json`，保留需用的配置并替换占位值。模型应能生成 Python 代码、结构化 JSON 与双语文本。密钥只放在环境变量里。用 `launch.py` 启动时读取文件，直接运行 `atlas.py` 则使用 `ATLAS_MODELS`。修改后先关闭旧服务再重启。
-- **调用范围**　默认最多 40 次模型请求，通常包括规划、假设、设计、逐轮编程、七节初稿和七节精修。模型端可能另有计费规则。检索会向 Crossref、arXiv 和已配置的 OpenAlex 发送检索词。模型会看到方向、指导、摘要节选、实验方案、列名、代码、分数、部分错误信息、术语和相关稿件。不要提供密钥和不适合交给所选服务的材料。
+![新建研究项目](assets/new-study.png)
 
-## 实验输入与迭代
-
-展开「实验预算、数据和人工检查点」。默认最多检索 12 篇，允许 4–16 篇。完整模式可以生成两组检索词。工作台合并重复结果、保存来源和摘要节选，只有带摘要的文献默认参与后续研究。题录无法替代全文。引用编号可追溯到项目内来源，模型对原文的解释仍需核对。
-
-- 有数据时上传 UTF-8 CSV，表头不重复，2–80 列，无空单元格，最多 5000 行、20 万字符，转为 JSON 后最多 150 万字符。模型收到列名，生成的程序会读取实际行。异常消息仅保留类型。列名、分数和程序输出也可能泄露信息，请先脱敏。模拟数据请勾选标记。
-- 没有 CSV 时，模型可以使用检索到的论文作为数据，或设计可由种子重建的模拟实验。模拟数据会在结果与稿件中标记。实验没有开放联网下载能力。需要特定数据集、权重、设备或现场观测时，请先准备合适的输入或转到[手动实验](WORKSPACE_ZH.md#runner)。
-- 每个任务 2–6 轮，默认 3 轮。每次执行预算 30–1800 秒，默认 120 秒。模型请求、排队和结果回收另计。每轮对 17、29、53 三个种子分别运行，记录均值、样本标准差和每个分数。通过后续程序对比当前最优轮，按事先设定的最大或最小方向严格改进才替换。一次运行失败最多自动修复两次，失败尝试也会消耗资源。
-- 第一轮提供两个顶层函数。`evaluate(seed, data, device)` 负责准备输入、划分数据、调用 `predict` 并返回分数或一组模拟观测，`predict` 实现待比较的方法。导入与辅助定义放在函数内。首轮成功后评估函数固定，只能改 `predict`。固定文本不能保证实验本身正确，请检查泄漏、指标方向、随机种子、训练预算和测试集独立性。反复选优的分数需用独立数据复验。
-
-### 模拟实验的独立复验
-
-在「实验预算、数据和人工检查点」中勾选「模拟实验选优后用新种子配对复验」。这会在开发轮次结束后，额外执行一次基线和入选方法的配对比较。仅在模拟数据且基线被超越时执行。启用前留出两种方法重复计算所需的时间。复验分数不会改变已选方法。
-
-1. 开发阶段依次传入 17、29、53。每次 `evaluate` 可返回一个数，或返回最多 16 个对应独立模拟重复的数值列表。不同外部种子须生成不同数据集，相同种子下的所有方法须使用相同数据、相同顺序。工作台按每组均值选优，误差线显示三组均值的样本标准差。分数完全相同会触发提示，请检查种子是否只改变遍历顺序。
-2. 冻结两段程序后，复验传入 100 至 109 共 10 个新外部种子。若每组有 10 个独立样本，就得到 100 对结果。请检查生成代码是否确实使用了不重复的子种子。例如，每组十次重复时可使用 `10 * seed + i`，组内序号从 0 到 9。
-3. 独立统计新数据上的胜出对数、均值和样本标准差。基线均为正时，再按指标方向计算每一对相对基线的改善百分比，报告其均值。使用随机种子 2026 对配对改善量有放回抽样 10000 次，以第 2.5 和第 97.5 百分位数构成 95% 区间。该区间假设各对观测独立，组内相关或复用数据会低估不确定性。比率不适用于没有自然零点的指标。
-4. 复查包里的 `agent/development.csv` 和 `agent/verification.csv` 保留逐次分数。`agent/verify.py` 重放配对复验。若重新生成的 Kaggle 提交程序与提交时的 SHA-256 相同，`agent/kaggle/` 还会收录该版本源码。
-
-## 随时介入
-
-| 你想做什么 | 操作 |
-| --- | --- |
-| 自动停下来审查 | 选择调研、提出假设、设计、代码、迭代或论文写作完成后的检查点。代码与迭代可每轮暂停。 |
-| 临时调整 | 点「暂停并调整」，等状态变为可编辑后点「介入调整」。保存后仍暂停。选「只走一步」或「继续运行」。写作和精修每次推进一节。 |
-| 换材料和算力 | 调研完成后可改检索词重查，首轮前可调整纳入文献和计算节点。切换节点可能重新设计方案，有远程任务待回收时禁止切换。 |
-| 改方法和程序 | 首轮前可修改方法和判定标准。后续可补充指导，手改下一轮程序，或勾选重新生成。保留已有实验记录。 |
-| 接手写作 | 暂停后到「论文写作」修改并保存。工作台会跳过已有正文和被人工修改的章节。精修改变数字或引文时会保留原稿。 |
-| 提前结束 | 已有成功实验时，可在实验阶段暂停并选择按已有结果绘图写稿。「停止」会终止后续调度且不可恢复，保留已有成果。 |
-| 重启或断线 | 关闭网页后服务继续运行。重启服务会将中断任务置为暂停。在「任务记录」核对已发出的请求再继续，未返回的请求可能已计费。 |
-
-暂停要等已经发出的部分请求结束。远程任务请同时检查服务端状态。
-
-<a name="gpu"></a>
-
-## 本机与远程 GPU
-
-复制 [compute.example.json](../compute.example.json) 为 `local-compute.json`，只保留要使用的节点。名称自定，每个 `id` 唯一。`cpu` 由工作台提供。节点信息从本机配置读取，修改后重启。界面可选只代表找到了相应命令。首次使用前请在目标环境验证资源。
-
-**本地 CUDA 与 SSH CUDA**　目标机器需要 Docker、可用的 NVIDIA 容器运行环境和预装镜像。镜像须有 `timeout`、`python` 和支持 CUDA 的 PyTorch，允许 UID 65534 执行。把 `image` 改为实际镜像标签。以示例标签为例，在计算机上测试以下命令。
+**只用 CLI** 也可在空目录创建独立研究。CLI 初始化的项目不会自动出现在网页任务列表中。需要 Web 联动时先在网页创建，随后用其目录继续，避免再次初始化。
 
 ```sh
-docker run --rm --pull=never --network=none --gpus=all --user=65534:65534 --entrypoint timeout tryce-torch:local 60 python -I -c "import torch; print(torch.cuda.get_device_name(0))"
+python -m harness_core.cli init studies/cache --track mainstream_app --venue ACL2027
+python -m harness_core.cli status studies/cache
+python -m harness_core.cli advance studies/cache
 ```
 
-SSH 节点的 `host` 填已配置的主机别名，例如 `my-gpu`。先自行核验主机指纹，确保 `ssh -oBatchMode=yes -oStrictHostKeyChecking=yes my-gpu docker version` 成功。远程账号需有运行容器的权限。密钥、用户和端口由 SSH 配置管理。工作台经标准输入发送实验程序和数据，不挂载宿主目录，容器根文件系统只读，禁用网络，限制 2 个 CPU 和 4 GiB 主存。CUDA 程序需要实际分配 GPU 张量。显存没有独立硬上限，建议使用专用计算节点。停止时会尝试清理容器，失联后请核对远端。
+新项目还缺锚点，`status` 返回 1 符合预期。仅证明的 `pure_theory` 项目留在 S0 人审；如需进入数值评测，先登记验证计划。
 
-**Kaggle T4**　配置 `kind` 为 `kaggle`，`owner` 填本人用户名。使用支持 `kaggle quota --format json` 和 [Kernels](https://github.com/Kaggle/kaggle-cli/blob/main/skills/references/kernels.md) 的已登录 CLI。每次新提交前检查 GPU 余量。每次尝试会创建私有、关闭互联网的脚本任务。代码和输入会保存在该账号，复查后可自行清理。只取回 `tryce-result.json`。等待 GPU、执行程序和取回结果会计入任务总耗时。计算时间记录程序内运行时间，不含排队和环境启动。任务页提供逐轮远端链接、设备名、PyTorch 和 CUDA 版本。本机中断后按任务 ID 继续查询。只有平台明确拒绝提交并报告 GPU 并发名额用满时，才会先等 120 秒，再只读检查本账号近期任务的状态。仍有两项运行或排队时，每 240 秒复查一次，不再反复推送。若再次明确拒绝，等待间隔逐步延长，约一小时后暂停。HTTP 429 会暂停提交，请等待限流解除并核实是否已创建。已获回执的任务只查询原编号。若网络中断导致回执不明，系统也不会自动重发。请先在 Kaggle 核实。任务启动尝试至少 90 秒后，可手动点击「核实未创建后重新提交」。状态接口返回 404 时还需核实本人近期任务列表中没有该编号。如果接口提示编号不可见，须同时在本人按创建和运行时间排序的两份列表中看到本研究上一轮任务，且均无待查编号。核对失败就停止重提。远端运行失败会暂停，先核对日志再决定是否重试。暂停或停止本机调度不能撤回已经提交的云端任务。
+<a id="stages"></a>
 
-## 交付和验证
+## S0–S6 分阶段操作
 
-在「导出」选择 Word、Markdown、打印稿或完整 ZIP。`agent/record.json` 保存任务轨迹，`agent/data.json` 保存输入，`agent/R1.py` 等包含输入与程序。不要在未隔离的宿主机上直接执行生成代码。完整包包含原始材料、历史稿和说明，分享前检查。项目保存在 `atlas.sqlite3`，升级前请备份。
+### S0 · 先确定什么结果值得继续
 
-运行 `python -m unittest discover -s tests -q`。安装 CPU 运行环境后，测试会实际执行 NumPy 实验。测试使用固定模型回复和模拟的远程传输，不消耗 GPU 额度。
+以长上下文问答为例，先固定两种对照方法、缓存容量和成本单位，再确定最小有效增益。每个锚点要能追溯到论文原文。示例界面使用 [SCOPE](https://aclanthology.org/2025.acl-long.529/)、[ClusterAttn](https://aclanthology.org/2025.acl-long.703/) 和 [Lookahead Q-Cache](https://aclanthology.org/2025.emnlp-main.1732/)，不代表实验已运行。
+
+- 近期锚点至少三篇，来自当前或上一公历年认可的会议或期刊。填写标题、venue、年份、DOI 或 arXiv ID、模型、基准和基线。手动编辑时，`S0_topic.json` 的 `anchor_papers` 必须与 `literature/anchors.json` 一致。
+- 应用研究需要至少两个现代模型家族、两个真实基准和两个不同论文来源的外部基线。基线须对应 `baselines_used` 或 `proposed_method`。应用赛道拒绝玩具模型和伪代理任务。审计型贡献还须登记两个外部仓库与完整提交哈希。
+- 预先填写主指标、方向、最低增益、成本倍率与 3–12 轮预算。三段通俗说明每段 20–600 字，列出三项可能的拒稿原因和具体改进。详见[契约模板](../templates/project_skeleton/S0_topic.json)。
+- 由本人核对原文和可比性，点击 **人工签字** 或在终端执行 `approve`，输入当前文件对应的确认文字。代理不得代签。改动已签文件会使签字失效。
+
+```sh
+python -m harness_core.cli approve "PROJECT_DIR" --stage S0 --note "已核对原文、基线与预注册阈值"
+python -m harness_core.cli transition "PROJECT_DIR"
+```
+
+### S1 · 复现外部基线并锁定评估
+
+在 `eval_harness/config.json` 登记开发集与留出集的独立 ID、文件摘要、聚类单位和消融列表。准备 `runner.py` 和两份互斥数据。用 `inspect-eval` 查看指纹。按下文算力步骤逐个运行外部基线，或把符合[回执契约](../harness_core/gates.py)的本地实测记录写入 `results/verified/s1_baselines.json` 的 `runs` 数组。
+
+核对模型、基准、样本量、硬件与精度可比后，执行以下命令。
+
+```sh
+python -m harness_core.cli inspect-eval "PROJECT_DIR"
+python -m harness_core.cli lock-eval "PROJECT_DIR"
+python -m harness_core.cli transition "PROJECT_DIR"
+```
+
+### S2 · 开发集迭代与止损
+
+只修改 `method/`。`run-trial` 会自动记账。手动导入时将本轮正式回执写入 `results/verified/run_receipt.json`，再执行一次 `submit`。不要对同一运行重复提交。
+
+`experiments.tsv` 逐轮记录相对最强基线的增益、成本和方法摘要。在成本上限内优于当前最优值时 `KEEP` 并提交本机 Git 快照，否则 `DISCARD` 并恢复方法。保留一轮并不意味着 G2 达标。`IN_PROGRESS` 表示可以继续。耗尽预算仍未满足条件会写入 `kill_report.json` 并进入不可逆的 `KILLED_ARCHIVED`。
+
+达标后本人审查回执和方法，在 S2 签字并冻结。
+
+```sh
+python -m harness_core.cli approve "PROJECT_DIR" --stage S2 --note "已核对收益、成本和获胜实现"
+python -m harness_core.cli transition "PROJECT_DIR"
+```
+
+### S3 · 一次性配对留出验证
+
+在 `trial.json` 增加 `target`，每次运行一个模型、基准和方法组合。先完成 `full` 的赢家与全部基线，再完成 `ablation`，最后运行 `heldout`。默认 `judge_scope=winner`，也可事先设为 `full`。每个留出单元的赢家和全部外部基线各评一次。首个获批留出任务会冻结开发矩阵。
+
+确认三份 `s3_*.json` 完整后才执行 `python -m harness_core.cli submit "PROJECT_DIR"`。提交会绑定留出证据，即使失败也不能换一批结果重提。
+
+### S4 · 文献、图表与 LaTeX
+
+S0 至 S4 可使用文献检索。查询词会发往所选外部目录。重复 `--query` 合并多组关键词，`--append` 合并既有核验记录。单一来源失败会给出警告。按标题、DOI 和 arXiv ID 去重，少于 35 条有效结果不写入。手工核对引用和原文是否相符。
+
+```sh
+python -m harness_core.cli literature "PROJECT_DIR" --query "KV cache compression" --query "long context retrieval" --limit 50
+python -m harness_core.cli init-paper "PROJECT_DIR"
+python -m harness_core.cli render-tables "PROJECT_DIR"
+```
+
+编辑 `paper/main.tex`，放置真实图表，替换占位内容。表格与数值宏由正式结果生成。至少实际引用 35 篇，其中当前及前两个公历年的正式顶会或期刊文献占比至少 40%。体检检查匿名性、编译、未解析引用、前三页的图 1 和表 1、正文与附录页限。21 个目标使用四种工作模板，最终排版请核对当届官方要求。
+
+```sh
+python -m harness_core.cli audit-paper "PROJECT_DIR"
+python -m harness_core.cli transition "PROJECT_DIR"
+```
+
+### S5 · 异构模型审查
+
+网页项目创建时已写入 `reviews/providers.json`。CLI 项目按下文填写。先执行 `python -m harness_core.cli redteam "PROJECT_DIR"`，检查 `reviews/preview.json` 中的稿件、文献、立题和五份正式结果。确认允许外发后才追加 `--dispatch`，发送可能产生费用，失败也占用本轮。
+
+红队必须与主模型不同族，禁止评分，最多两轮。首轮 `BLOCK` 后点 **填写逐条答复**，或在 `reviews/response_r1.md` 按顺序每条一行写 `[1] …`，每项正文至少 10 个字符。修稿后重新 `audit-paper`、预览、确认发送。第二轮仍阻断则停止并由人决定。通过后本人签字。
+
+```sh
+python -m harness_core.cli approve "PROJECT_DIR" --stage S5 --note "已复核最终稿、审查意见和匿名性"
+python -m harness_core.cli transition "PROJECT_DIR"
+```
+
+### S6 · 核对交付内容
+
+在项目的 `exports/` 找到 `<项目名>_submission.zip`。包内包括匿名 PDF、LaTeX、复查代码、五类公开测量结果和 `manifest.json`。原始数据、运行编号、私有切分和审批记录留在本机。作者还需检查文件名和图片，亲自提交。
+
+<a id="compute"></a>
+
+## 算力与授权
+
+正式项目运行前准备好 `eval_harness/dev.jsonl`、`heldout.jsonl` 和各自的实际 SHA-256。每条样本提供唯一 `id` 和独立单位 `cluster_id`，至少五个独立集群。GPU 评估器的 `evaluate(row, context)` 返回预测、得分、用量、截断标志和实际精度。详见[数据、程序与 trial.json 示例](../templates/project_skeleton/README.md)。
+
+| 后端 | 本机准备与限制 |
+|---|---|
+| `kaggle_t4x2` | 登录 Kaggle CLI。设置 `owner`、模型和精度，T4 不支持 BF16。7–9B 模型使用 T4 时要求双卡 FP16。网络默认关闭，远程权重须固定版本。 |
+| `colab_pro` | 在仓库上一级提供可用的 `colab.cmd`。设置 `gpu`，或用 `colab_l4`、`colab_a100`、`colab_t4`。结束后核实会话释放和余额。 |
+| `kaggle_benchmarks_proxy` | 使用 Kaggle CLI 可用的模型，`dtype=api`。设置正数 `estimated_usd`、`max_usd` 和 `max_request_usd`，任务上限 10 美元，单题上界乘样本量不能超过任务上限。`concurrency` 为 1–4，`batch_size` 控制每个任务题数。 |
+| 自管算力 | 在受控环境执行实现，导入真实回执。教学沙箱另有 [WASI、CUDA Docker 和 SSH 配置](SANDBOX_ZH.md#gpu)。 |
+
+Proxy 选择题使用 `mode=choice`，开放回答使用 `mode=open_ended`。如需自定义打分，使用 `scorer=runner` 在 WASI 中调用冻结的 `eval_harness/runner.py` 里的 `score(row, answer, context)`。多轮任务须把全部轮次计入单题预算。
+
+每轮更新项目内的 `trial.json`，使用唯一 `run_id`。下列命令会请求真实上传和计算授权，先核对来源代码、数据权限、接收方、费用和剩余额度。
+
+```sh
+python -m harness_core.cli run-trial "PROJECT_DIR" --backend kaggle_t4x2 --preflight-n 8 --note "本轮授权说明"
+```
+
+预计超过 1200 秒或 1 美元，或 Proxy 总额上限超过 1 美元时，先用 5–10 条真实样本预检，默认 8 条。预检也消耗额度。运行中断后先核对远端任务 ID 和 `results/_pending/`，避免重复提交。停止本地进程不保证远端停止。
+
+<a id="model"></a>
+
+## 模型配置
+
+在仓库根目录按 [models.example.json](../models.example.json) 创建 `local-models.json`，或设置 `ATLAS_MODELS`。使用 `key_env` 引用环境变量，重启服务后生效。红队可通过 `atlas:配置ID` 复用本机兼容接口或 Ollama，模型 ID 须与配置一致。原生接口使用 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 或 `GEMINI_API_KEY`。以下为配置结构示例，换成你实际使用的模型。
+
+```json
+{
+  "main_provider": "codex",
+  "main_model": "codex",
+  "redteam_provider": "google",
+  "redteam_model": "gemini-3-pro"
+}
+```
+
+<a id="checks"></a>
+
+## 排查门禁
+
+- **门禁关闭** · `status` 查看首个问题。退出码 0 表示命令成功，1 表示阻断或止损，2 表示参数错误。`advance` 只写任务包，`transition` 才请求相邻跃迁。
+- **健康度异常** · 检查预检、解析失败率和截断率（均不得超过 5%）、收敛告警（必须为零）、样本独立性、成本和 95% 聚类置信区间。冒烟结果不能作为正式证据。
+- **版本冲突** · HTTP 409 时先保存未提交的文字，刷新证据并重新核对。签字、付费发送、归档和评估重置须在本机同源页面操作。
+- **评估器有误** · 确认确有错误后使用 `unlock-eval "PROJECT_DIR" --reason "具体问题"`，回退到 S1，旧结果与 S2 审批作废。已使用的留出集必须更换。切勿手改状态文件。
+- **本地存储** · 备份数据库及其旁边的 `.agent-work/`。凭据、本机配置、原始数据和项目目录留在本地。启动器可能复用旧服务，更新后请先停止原进程。

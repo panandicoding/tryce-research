@@ -1,6 +1,14 @@
 # Tryce Research · Changelog
 
-[项目首页 · Home](README.md)　·　[中文指南](docs/WORKSPACE_ZH.md)　·　[English guide](docs/WORKSPACE_EN.md)
+[项目首页 · Home](README.md)　·　[中文指南](docs/AUTO_RESEARCH_ZH.md)　·　[English guide](docs/AUTO_RESEARCH_EN.md)
+
+## v0.72 · 从立题到匿名交付 / From proposal to anonymous submission
+
+- 将 Web 工作台与 CLI 接入同一研究目录。应用与理论项目按 S0–S6 推进，立题、冻结方法和终审由研究者签字。教学沙箱独立保留。
+- 引入评估锁、成本与收益止损、Git 方法回滚、配对留出验证、实验账本和运行回执。算力适配器支持 Kaggle 双 T4、Colab Pro 和 Kaggle Benchmarks Model Proxy。
+- 文献支持多源降级与增量合并。LaTeX 表格从核验结果生成，跨家族无评分红队最多两轮。匿名 ZIP 导出公开测量字段，移除内部运行和切分标识。
+- Web and CLI now share a study directory with seven stages, three human sign-offs and a separate teaching sandbox. The evaluator is locked before pilots. Cost-aware selection, Git rollback, paired holdouts and receipts preserve the evidence trail.
+- Added three compute adapters, incremental multi-source literature search, verified LaTeX tables, a two-round cross-family review and anonymous export. The local regression suite exercises both successful submission and budget exhaustion with mocked external services.
 
 ## v0.71 · 新种子复验与远程任务恢复 / Paired simulation checks and GPU recovery
 
@@ -14,12 +22,34 @@
 
 [实测任务 · Live study](docs/assets/research71.jpg)　·　[配对复验 · Paired scores](docs/assets/paired71.jpg)　·　[双语稿 · Manuscript](docs/assets/paper71.jpg)
 
+<details>
+<summary>Codex × Kaggle T4 · 实机案例 / Study details</summary>
+
+**训练标签含极端离群值时，Huber 回归能否降低预测误差？** 工作台检索到 12 篇带摘要的论文，用其中 3 篇构建假设。首次运行前，人工检查发现程序只打乱了同一批样本，于是修订了种子方案。调整后，Agent 在 Kaggle Tesla T4 上运行了 3 轮开发实验和 1 次独立复验。
+
+**Can Huber regression reduce prediction error when training labels contain extreme outliers?** The agent retrieved 12 abstracts and grounded its hypothesis in 3. Before execution, a reviewer caught a seed change that only reordered existing samples. After that correction, the agent compared 3 methods on the same 30 simulated datasets, then froze the winner and the baseline for a separate GPU run.
+
+| 阶段 / Stage | 方法 / Method | 平均 RMSE ↓ / Mean RMSE |
+| --- | --- | ---: |
+| 开发 / R1 | 普通最小二乘 / Ordinary least squares | 4.7041 |
+| 开发 / R2 | Huber · δ = 1.5 | 1.7028 |
+| 开发 / R3 | Huber · δ = 1.0 | 1.6503 |
+| 新数据复验 / 100 fresh pairs | R1 → R3 | 4.7205 → 1.6417 |
+
+![独立配对复验、误差与设备记录 · Paired verification and device records](docs/assets/paired71.jpg)
+
+在 100 组新模拟数据中，R3 全部胜出。逐对计算 RMSE 相对降幅，再取平均，得到 **65.16%**（95% 自助法区间 64.79% 至 65.53%）。本实验每组有 256 个特征，在 512 个训练标签中选出 26 个加入 ±20 的偏移。结论仅限该模拟设定。
+
+R3 won all 100 fresh pairs. The **mean of the paired relative reductions** was **65.16%** (95% bootstrap interval 64.79% to 65.53%). These findings apply to this simulation with 256 features and shifts of ±20 on 26 of 512 training labels. They do not establish performance on real datasets.
+
+</details>
+
 ## v0.70 · Auto Research
 
 - 从研究方向创建独立任务，联网调研、构思假设、设计实验、编写程序、按结果迭代、绘图和双语写作。
 - 增加本机 WebAssembly、CUDA 容器、SSH 远程容器与 Kaggle T4。可暂停、单步、调整方案或接管稿件，支持重启恢复和完整复查包。
 - Added a checkpointed research agent, model-free retrieval benchmark, three-seed comparisons, a fixed evaluator after baseline, bilingual revision safeguards and per-round code export.
-- [中文操作说明](docs/AUTO_RESEARCH_ZH.md) · [English instructions](docs/AUTO_RESEARCH_EN.md)
+- [中文操作说明](docs/SANDBOX_ZH.md) · [English instructions](docs/SANDBOX_EN.md)
 
 - 实机截图 · Screenshots　[入口](docs/assets/autopilot.jpg) · [检索实验](docs/assets/iterations.jpg) · [人工介入](docs/assets/intervene.jpg)
 
